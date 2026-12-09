@@ -131,12 +131,90 @@ def test_prompt_injection_cannot_whitewash_a_scam() -> None:
 # --- lifecycle through the API -------------------------------------------------------------------
 
 
+ANALYST = {"Authorization": "Bearer demo-analyst"}
+
+
+def _bearer(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+class RoleClient(TestClient):
+    """Sends each request with the token of the role a real caller would have.
+
+    Client actions go with the owner's token, alert answers with the trusted contact's token,
+    everything else with the analyst's. Access rules themselves are tested with explicit headers.
+    """
+
+    def request(self, method: str, url: Any, *args: Any, **kwargs: Any) -> Any:
+        headers = dict(kwargs.pop("headers", None) or {})
+        if "Authorization" not in headers and kwargs.pop("auth_role", True):
+            headers.update(self._auto(method, str(url), kwargs.get("json")))
+        return super().request(method, url, *args, headers=headers, **kwargs)
+
+    def _auto(self, method: str, url: str, body: Any) -> dict[str, str]:
+        parts = url.split("?")[0].strip("/").split("/")  # api, transfers, {id}, action
+        if parts[:2] == ["api", "transfers"]:
+            if len(parts) == 2 and method == "POST" and isinstance(body, dict):
+                return _bearer(f"demo-client-{body.get('client_id')}")
+            if len(parts) == 4:
+                doc = super().request("GET", f"/api/transfers/{parts[2]}", headers=ANALYST)
+                if doc.status_code == 200:
+                    return _bearer(f"demo-client-{doc.json()['client_id']}")
+        if parts[:2] == ["api", "alerts"] and len(parts) == 4:
+            alerts = super().request("GET", "/api/alerts", headers=ANALYST).json()
+            owner = next((a["client_id"] for a in alerts if a["id"] == parts[2]), "saule")
+            return _bearer(f"demo-trusted-{owner}")
+        return ANALYST
+
+
 @pytest.fixture
 def api(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[TestClient]:
     monkeypatch.setenv("QORGAN_DB", str(tmp_path / "q.db"))
-    with TestClient(app) as c:
+    with RoleClient(app) as c:
         c.post("/api/demo/reset")
         yield c
+
+
+# --- access control ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [("POST", "/api/cases/T-1/decision"), ("GET", "/api/cases"), ("POST", "/api/demo/reset"),
+     ("GET", "/api/metrics"), ("GET", "/api/alerts"), ("POST", "/api/transfers")],
+)  # fmt: skip
+def test_no_token_is_401(api: TestClient, method: str, path: str) -> None:
+    r = api.request(method, path, headers={"Authorization": "Bearer wrong"}, json={})
+    assert r.status_code == 401
+    assert api.request(method, path, headers={"X-None": "1"}, json={}, auth_role=False).status_code == 401  # type: ignore[call-arg]
+
+
+def test_client_cannot_release_held_transfer(api: TestClient) -> None:
+    t = _send(api, "fake_security")
+    t = api.post(f"/api/transfers/{t['id']}/answer", json={"answer": "Маме на лекарства"}).json()
+    assert t["status"] == "held"
+    for token in ("demo-client-saule", "demo-trusted-saule"):
+        r = api.post(f"/api/cases/{t['id']}/decision", json={"decision": "release"}, headers=_bearer(token))
+        assert r.status_code == 403
+    assert api.get(f"/api/transfers/{t['id']}").json()["status"] == "held"
+
+
+def test_client_acts_only_on_own_account(api: TestClient) -> None:
+    body = {"client_id": "saule", "recipient_id": "grandson", "amount": 1_000}
+    assert api.post("/api/transfers", json=body, headers=_bearer("demo-client-erlan")).status_code == 403
+    t = _send(api, "olx")  # Erlan's transfer
+    assert api.post(f"/api/transfers/{t['id']}/cancel", headers=_bearer("demo-client-saule")).status_code == 403
+    assert api.get("/api/balances", headers=_bearer("demo-client-saule")).json().keys() == {"saule"}
+
+
+def test_trusted_contact_sees_only_own_person(api: TestClient) -> None:
+    t = _send(api, "fake_security")
+    api.post(f"/api/transfers/{t['id']}/answer", json={"answer": SC["fake_security"].suggested_answer})
+    assert len(api.get("/api/alerts", headers=_bearer("demo-trusted-saule")).json()) == 1
+    assert api.get("/api/alerts", params={"client_id": "saule"}, headers=_bearer("demo-trusted-erlan")).json() == []
+    alert = api.get("/api/alerts").json()[0]
+    r = api.post(f"/api/alerts/{alert['id']}/respond", json={"response": "ok"}, headers=_bearer("demo-trusted-erlan"))
+    assert r.status_code == 403
 
 
 def _send(c: TestClient, scenario: str) -> dict[str, Any]:
@@ -270,7 +348,7 @@ def test_analyst_cannot_decide_on_non_held(api: TestClient) -> None:
 def test_unknown_ids_are_404(api: TestClient) -> None:
     assert api.get("/api/transfers/T-NOPE").status_code == 404
     assert api.post("/api/alerts/A-NOPE/respond", json={"response": "scam"}).status_code == 404
-    bad = {"client_id": "ghost", "recipient_id": "mule", "amount": 100}
+    bad = {"client_id": "saule", "recipient_id": "ghost", "amount": 100}
     assert api.post("/api/transfers", json=bad).status_code == 404
 
 
@@ -427,3 +505,11 @@ def test_other_bank_recipient_has_no_invented_behaviour_data() -> None:
     codes = {r.code for r in a.reasons}
     assert not codes & {"fan_in", "fast_cash_out", "young_account"}  # BCC cannot see another bank's account
     assert "recipient_graylisted" in codes and a.mule_pattern  # the АФЦ gray list is what flags it
+
+
+def test_trusted_contact_quiet_hours() -> None:
+    from app.qorgan.service import _delivery
+
+    assert _delivery({"local_hour": 2, "on_call": False}) == "morning"
+    assert _delivery({"local_hour": 2, "on_call": True}) == "now"  # call in progress: wake them
+    assert _delivery({"local_hour": 14, "on_call": False}) == "now"

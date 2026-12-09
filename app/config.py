@@ -51,7 +51,10 @@ class Settings(BaseSettings):
     cache_dir: Path = Path(".cache/llm")
     cache_enabled: bool = True
     batch_concurrency: int = Field(default=8, ge=1, le=64)
-    cors_origins: list[str] = Field(default=["*"], description='JSON list, e.g. ["https://my-front.app"].')
+    cors_origins: list[str] = Field(
+        default=["http://localhost:8000", "http://127.0.0.1:8000"],
+        description='JSON list, e.g. ["https://my-front.app"]. Never "*" with real data.',
+    )
     log_level: str = "INFO"
 
     @property

@@ -222,8 +222,10 @@ const GROUP = {session:'сессия', amount:'сумма', recipient:'полу�
 
 const S = {balances:{}, state:null, scenario:null, transfer:null, view:'form', busy:false, selected:null, cases:[], alerts:[], metrics:null};
 
-async function api(path, opts = {}) {
-  const res = await fetch(path, {headers: {'Content-Type': 'application/json'}, ...opts});
+// Demo tokens per role. In the bank they come from the app session (client, trusted contact) and employee SSO (analyst).
+const TOKEN = {analyst: 'demo-analyst', client: id => 'demo-client-' + id, trusted: id => 'demo-trusted-' + id};
+async function api(path, opts = {}, token = TOKEN.analyst) {
+  const res = await fetch(path, {...opts, headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token}});
   if (!res.ok) {
     let msg = res.status + '';
     try { const j = await res.json(); msg = typeof j.detail === 'string' ? j.detail : Array.isArray(j.detail) ? j.detail.map(d => d.msg).join('; ') : JSON.stringify(j.detail); } catch {}
@@ -290,11 +292,11 @@ function renderClient() {
       <div>${fmt(t.amount)} → ${esc(t.recipient_name)}</div>${reasonsList}
       ${ch ? `<div>${esc(ch.advice)}</div>` : '<div>Если вас кто-то торопит или диктует действия — остановитесь.</div>'}</div>
       <div class="row"><button class="btn" id="cancelBtn">Отменить</button><button class="btn primary" id="confirmBtn">Всё равно перевести</button></div>`;
-    $('#confirmBtn').onclick = () => act(`/api/transfers/${t.id}/confirm`);
+    $('#confirmBtn').onclick = () => act(`/api/transfers/${t.id}/confirm`, undefined, TOKEN.client(t.client_id));
   } else if (t.status === 'awaiting_answer') {
-    el.innerHTML = `<div class="card danger"><h3><span class="mark"></span>Остановитесь на минуту</h3>
-      <div>Этот перевод похож на мошенническую схему:</div>${reasonsList}
-      <div><b>Сотрудники банка и полиции никогда не просят переводить деньги.</b></div></div>
+    el.innerHTML = `<div class="card warn"><h3><span class="mark"></span>Одна минута перед переводом</h3>
+      <div>Мы проверяем переводы, похожие на обман. Вот что нас насторожило:</div>${reasonsList}
+      <div>Сотрудники банка и полиции никогда не просят переводить деньги.</div></div>
       <div class="q2"><b>Вам сейчас кто-то говорит, что нажимать?</b>
         <div class="seg" id="instr"><button class="btn small" data-instr="1">Да</button><button class="btn small" data-instr="0">Нет</button></div></div>
       <div class="field">Зачем вы переводите и кто попросил? Выберите или напишите своими словами
@@ -312,11 +314,18 @@ function renderClient() {
     $('#answerBtn').onclick = submitAnswer;
   } else if (t.status === 'held') {
     const ch = t.check, c2 = client();
-    el.innerHTML = `<div class="card danger"><h3><span class="mark"></span>Перевод задержан</h3>
+    const why = ch && ch.verdict.script !== 'none' ? `похоже на схему ${esc(ch.script_title)}.`
+      : t.assessment.mule_pattern ? 'На счёт получателя за последние дни переводили деньги десятки незнакомых людей, и деньги сразу снимали. Так выглядят счета, куда мошенники собирают деньги.'
+      : 'Несколько признаков сразу: сумма, получатель и обстоятельства перевода.';
+    el.innerHTML = `<div class="card info"><h3><span class="mark"></span>Перевод на проверке</h3>
       <div>${fmt(t.amount)} → ${esc(t.recipient_name)}</div>
-      ${ch && ch.verdict.script !== 'none' ? `<div>Похоже на схему: <b>${esc(ch.script_title)}</b></div><div>${esc(ch.advice)}</div>` : t.assessment.mule_pattern ? '<div>Счёт получателя похож на счёт-«дроп»: на него за сутки переводят десятки незнакомых людей. Перевод проверит специалист банка.</div>' : '<div>Перевод проверит специалист банка.</div>'}</div>
-      ${c2.trusted_contact ? `<div class="card info"><div>Мы сообщили вашему доверенному лицу: <b>${esc(c2.trusted_contact.name)}</b> (${esc(c2.trusted_contact.relation)}).</div></div>` : ''}
-      <div class="card info"><div><b>Положите трубку.</b> Специалист банка перезвонит с номера, указанного на вашей карте. По закону банк может держать перевод до 5 рабочих дней.</div></div>
+      <div><b>Ваши деньги в безопасности:</b> они остаются на вашем счёте и никуда не ушли.</div></div>
+      <div class="card"><div><b>Что дальше.</b> Обычно проверка занимает около 15 минут. Специалист банка позвонит вам с номера, указанного на вашей карте.</div>
+      <div>Если мы ошиблись, перевод уйдёт сегодня же.</div></div>
+      <div class="card warn"><div><b>Если вам сейчас звонят и торопят — положите трубку.</b> Настоящий банк никогда не просит переводить деньги на «безопасный счёт».</div></div>
+      <div class="muted" style="font-size:12px">Почему проверяем: ${why}</div>
+      ${c2.trusted_contact ? `<div class="muted" style="font-size:12px">Мы сообщили вашему доверенному лицу (${esc(c2.trusted_contact.name)}) только о факте проверки — без суммы и получателя.</div>` : ''}
+      <div class="muted" style="font-size:12px">По закону банк вправе приостановить подозрительный перевод не дольше чем на 5 рабочих дней.</div>
       <button class="btn block" id="cancelBtn">Отменить перевод</button>`;
   } else if (t.status === 'blocked') {
     el.innerHTML = `<div class="center">${ICON.err}<h2>Перевод заблокирован</h2><div>На телефоне работает приложение удалённого доступа. Если его установили по просьбе «сотрудника банка» — это мошенники.</div><div class="muted">Удалите приложение и позвоните в банк по номеру на карте.</div><button class="btn ghost" id="newBtn">Новый перевод</button></div>`;
@@ -327,7 +336,7 @@ function renderClient() {
       <div>Банк отклонил перевод ${fmt(t.amount)}: получатель — мошеннический счёт.</div><div class="muted">Счёт получателя заблокирован.</div>
       <button class="btn ghost" id="newBtn">Новый перевод</button></div>`;
   }
-  if ($('#cancelBtn')) $('#cancelBtn').onclick = () => act(`/api/transfers/${t.id}/cancel`);
+  if ($('#cancelBtn')) $('#cancelBtn').onclick = () => act(`/api/transfers/${t.id}/cancel`, undefined, TOKEN.client(t.client_id));
   if ($('#newBtn')) $('#newBtn').onclick = () => { S.transfer = null; S.view = 'form'; renderClient(); };
 }
 async function submitTransfer() {
@@ -337,7 +346,7 @@ async function submitTransfer() {
   if (amount > bal) { toast('Недостаточно средств: доступно ' + fmt(bal)); return; }
   const body = {client_id: client().id, recipient_id: $('#fRecipient').value, amount, purpose: $('#fPurpose').value, session: session()};
   S.busy = true; renderClient();
-  try { S.transfer = await api('/api/transfers', {method: 'POST', body: JSON.stringify(body)}); S.view = 'result'; }
+  try { S.transfer = await api('/api/transfers', {method: 'POST', body: JSON.stringify(body)}, TOKEN.client(body.client_id)); S.view = 'result'; }
   catch (e) { toast('Ошибка: ' + e.message); }
   finally { S.busy = false; renderClient(); refresh(); }
 }
@@ -345,13 +354,13 @@ async function submitAnswer() {
   const answer = $('#answer').value.trim();
   if (!answer) { toast('Напишите пару слов о цели перевода'); return; }
   S.busy = true; renderClient();
-  try { S.transfer = await api(`/api/transfers/${S.transfer.id}/answer`, {method: 'POST', body: JSON.stringify({answer, someone_instructing: !!S.instructed})}); }
+  try { S.transfer = await api(`/api/transfers/${S.transfer.id}/answer`, {method: 'POST', body: JSON.stringify({answer, someone_instructing: !!S.instructed})}, TOKEN.client(S.transfer.client_id)); }
   catch (e) { toast('Ошибка: ' + e.message); }
   finally { S.busy = false; renderClient(); refresh(); }
 }
-async function act(path, body) {
+async function act(path, body, token = TOKEN.analyst) {
   try {
-    const r = await api(path, {method: 'POST', body: body ? JSON.stringify(body) : undefined});
+    const r = await api(path, {method: 'POST', body: body ? JSON.stringify(body) : undefined}, token);
     if (S.transfer && r.id === S.transfer.id) S.transfer = r;
     renderClient(); refresh();
   } catch (e) { toast('Ошибка: ' + e.message); }
@@ -363,13 +372,18 @@ function renderTrusted() {
   $('#tcName').textContent = tc ? `${tc.name} (${tc.relation})` : '—';
   if (!tc) { el.innerHTML = `<div class="empty">У клиента ${esc(c.name)} нет доверенного лица.<br>Банк предложит назначить его в настройках безопасности.</div>`; return; }
   const list = S.alerts.filter(a => a.client_id === c.id);
-  el.innerHTML = `<h2>Уведомления</h2><div class="sim">Доверенное лицо назначено клиентом заранее, с его согласия. Получает только уведомления о задержанных переводах — без доступа к счёту.</div>` +
+  el.innerHTML = `<h2>Уведомления</h2><details class="sim"><summary>Правила для доверенного лица</summary>
+    <div>• Назначает сам клиент, с вашего согласия. Клиент или вы можете отказаться в любой момент в настройках.</div>
+    <div>• Вы видите только факт проверки. Сумму, получателя и счёт не видите — это банковская тайна.</div>
+    <div>• Тихие часы 23:00–08:00: деньги уже задержаны, поэтому уведомление придёт утром. Сразу — только если клиенту звонят прямо сейчас.</div>
+    <div>• Решение о переводе всегда принимает банк, а не вы. За перевод вы не отвечаете.</div></details>` +
     (list.length ? list.map(a => `
       <div class="push ${a.status === 'new' ? 'new' : ''}">
         <div class="head"><span><span class="mark" style="color:var(--brand)"></span>Банк · Qorgan</span><span>${time(a.created_at)}</span></div>
         <div><b>${esc(a.client_name.split(' ')[0])}, возможно, общается с мошенниками</b></div>
         <div>Банк задержал подозрительный перевод${a.on_call ? ', сделанный во время телефонного звонка' : ''}. Сумму и получателя мы не показываем — это банковская тайна.</div>
         ${a.script_title ? `<div class="muted">Похоже на: ${esc(a.script_title)}</div>` : ''}
+        ${a.delivery === 'morning' ? `<div class="muted" style="font-size:12px">Тихие часы: в банке это уведомление пришло бы в 08:00.</div>` : ''}
         ${a.status === 'new' ? `<button class="btn primary small" data-callmom="${a.id}">Позвонить ${esc(a.client_name.split(' ')[0])} на её номер</button>
           <div class="muted" style="font-size:12px">Если ей сейчас звонят мошенники на другой телефон, ваш звонок прервёт разговор.</div>
           <div class="row"><button class="btn danger small" data-alert="${a.id}" data-r="scam">Это мошенники</button><button class="btn small" data-alert="${a.id}" data-r="ok">Я в курсе, всё нормально</button></div>
@@ -452,7 +466,7 @@ document.addEventListener('click', async (ev) => {
   const cm = ev.target.closest('[data-callmom]');
   if (cm) { toast('Симуляция: звоним на основной номер клиента. Банк тоже перезвонит ей с официального номера.'); return; }
   const al = ev.target.closest('[data-alert]');
-  if (al) { await act(`/api/alerts/${al.dataset.alert}/respond`, {response: al.dataset.r}); return; }
+  if (al) { await act(`/api/alerts/${al.dataset.alert}/respond`, {response: al.dataset.r}, TOKEN.trusted(S.alerts.find(a => a.id === al.dataset.alert)?.client_id)); return; }
   const qi = ev.target.closest('[data-case]'); if (qi) { S.selected = qi.dataset.case; renderQueue(); renderDetail(); return; }
   const dec = ev.target.closest('[data-dec]');
   if (dec) { await act(`/api/cases/${S.selected}/decision`, {decision: dec.dataset.dec}); return; }

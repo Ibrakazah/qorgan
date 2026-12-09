@@ -253,13 +253,26 @@ def _hold(doc: dict[str, Any], why: str) -> None:
                 else None
             ),
             "on_call": doc["session"]["on_call"],
+            "delivery": _delivery(doc["session"]),
             "status": "new",
             "responded_at": None,
         }
         store.put("alerts", alert_id, alert["created_at"], alert)
         doc["alert_id"] = alert_id
         tc = client.trusted_contact
-        _event(doc, "система", f"Уведомление доверенному лицу: {tc.name} ({tc.relation})")
+        when = "сразу" if alert["delivery"] == "now" else "в 08:00 (тихие часы)"
+        _event(doc, "система", f"Уведомление доверенному лицу: {tc.name} ({tc.relation}), {when}")
+
+
+QUIET_FROM, QUIET_TO = 23, 8
+
+
+def _delivery(session: dict[str, Any]) -> Literal["now", "morning"]:
+    """Quiet hours 23:00–08:00: the money is already held, so nobody is woken up for nothing.
+    Exception: the client is on a call right now — a call from the trusted contact breaks it."""
+    hour = session.get("local_hour")
+    quiet = hour is not None and (hour >= QUIET_FROM or hour < QUIET_TO)
+    return "morning" if quiet and not session.get("on_call") else "now"
 
 
 # --- trusted contact ----------------------------------------------------------------------------
