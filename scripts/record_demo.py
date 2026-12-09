@@ -105,7 +105,7 @@ def run(base: str, fast: bool, stills: bool = False) -> None:
         d.cap("2. Мошенник держит Сауле на видеосвязи со ВТОРОГО телефона — приложение звонка не видит")
         d.until(50)
         page.click("#sendBtn")
-        page.wait_for_selector("text=Остановитесь на минуту")
+        page.wait_for_selector("text=Одна минута перед переводом")
         d.cap("Но риск 75/100: сумма в 39 раз больше обычной, а получатель похож на дроп — 43 отправителя за сутки")
         d.shot("safety_check")
         d.until(70)
@@ -114,7 +114,7 @@ def run(base: str, fast: bool, stills: bool = False) -> None:
         d.cap("Клиент своими словами объясняет, зачем переводит")
         d.until(80)
         page.click("#answerBtn")
-        page.wait_for_selector("text=Перевод задержан")
+        page.wait_for_selector("text=Перевод на проверке")
         d.cap(
             "ИИ узнал схему «служба безопасности банка». Перевод задержан — и задержался бы, даже если бы она соврала"
         )
