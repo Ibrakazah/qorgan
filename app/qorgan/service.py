@@ -199,6 +199,11 @@ async def answer_safety_check(transfer_id: str, answer: str, instructed: bool = 
         answer=answer, transfer_purpose=doc["purpose"] or None, on_call=bool(doc["session"]["on_call"])
     )
     result = await task.run(payload)
+    # The model call awaits: meanwhile the client may have cancelled or a second answer may have
+    # landed. Re-read and decide on the current record, never overwrite it with the stale copy.
+    doc = _load(transfer_id)
+    if doc["status"] != "awaiting_answer":
+        raise FlowError(f"Перевод уже изменён (статус {doc['status']}), ответ не применён")
     verdict: ScamScriptOutput = result.output
     decision, why = decide_after_check(
         doc["assessment"]["score"],
