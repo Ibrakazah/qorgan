@@ -1,6 +1,6 @@
 # Tool configuration only; dependencies live in requirements*.txt.
 [project]
-name = "ai-service"
+name = "qorgan"
 version = "0.1.0"
 requires-python = ">=3.12"
 

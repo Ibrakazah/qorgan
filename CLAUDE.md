@@ -38,4 +38,4 @@
 
 ## Инструменты
 - Скиллы по порядку: `/hackathon-setup`, `/sponsor-brief`, `/case-breakdown`, `/deep-plan`, `/kickoff`, `/verify`, `/checkpoint`, `/hard-review`, `/overnight`, `/ai-evals`, `/jury-readme`, `/demo-capture`, `/submit-check`.
-- Агенты: `build-error-resolver` (чинит сборку минимальными правками), `code-auditor` (ревью по теме), `tech-jury` (оценка глазами жюри), `playtester` (плейтест через Playwright), `game-designer` (для геймдев-кейсов).
+- Агенты: `build-error-resolver` (чинит сборку минимальными правками), `code-auditor` (ревью по теме), `tech-jury` (оценка глазами жюри), `playtester` (плейтест через Playwright).
