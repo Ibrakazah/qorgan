@@ -240,7 +240,7 @@ table.mx{width:100%;border-collapse:collapse;margin-top:40px;font:26px/1.25 var(
 
 <!-- 1 -->
 <section class="slide dark cover">
-  <div class="case"><span>ITU HACKATHON-2026</span><span>FINTECH CASE · БАНК ЦЕНТРКРЕДИТ</span><span>КОМАНДА [НАЗВАНИЕ]</span></div>
+  <div class="case"><span>ITU HACKATHON-2026</span><span>FINTECH CASE · БАНК ЦЕНТРКРЕДИТ</span><span>КОМАНДА QORGAN</span></div>
   <div class="brand"><div class="w">Qorgan</div><div class="kz">қорған — защита</div></div>
   <div class="amount">850 000<span class="t">₸</span></div>
   <p class="after">Столько в нашем демо Сауле, 67 лет, переводит «службе безопасности банка». <b>Qorgan останавливает этот перевод — а перевод внуку пропускает без вопросов.</b></p>
@@ -318,7 +318,7 @@ table.mx{width:100%;border-collapse:collapse;margin-top:40px;font:26px/1.25 var(
   <div class="ruler">
     <div class="pin l" style="left:0"><div class="lbl">Внуку 15&nbsp;000&nbsp;₸<small>0</small></div><div class="stem"></div></div>
     <div class="pin alt l" style="left:0"><div class="stem"></div><div class="lbl">Аренда 200&nbsp;000&nbsp;₸<small>0 · привычный получатель</small></div></div>
-    <div class="pin" style="left:50%"><div class="lbl">Предоплата на OLX<small>50 · «серый» список АФЦ</small></div><div class="stem"></div></div>
+    <div class="pin" style="left:50%"><div class="lbl">Предоплата на OLX<small>50 · в «сером» списке Антифрод-центра</small></div><div class="stem"></div></div>
     <div class="pin alt" style="left:75%"><div class="stem"></div><div class="lbl red">«Служба безопасности»<small>75 · сумма ×39, дроп</small></div></div>
     <div class="pin r" style="left:100%"><div class="lbl">Звонок + сигнал оператора<small>100</small></div><div class="stem"></div></div>
     <div class="bar"><span style="width:30%;background:#B9C9BC"></span><span style="width:25%;background:#E3C27A"></span><span style="width:45%;background:linear-gradient(90deg,#E58A6B,var(--red))"></span></div>
@@ -327,7 +327,7 @@ table.mx{width:100%;border-collapse:collapse;margin-top:40px;font:26px/1.25 var(
   <div class="zones">
     <div><div class="h">Пропустить</div><div class="b">Перевод уходит сразу. Ни одного лишнего экрана.</div></div>
     <div><div class="h">Предупредить</div><div class="b">Показываем причины, клиент решает сам.</div></div>
-    <div><div class="h red">Спросить и задержать</div><div class="b">«Зачем вы переводите?» Схема или дроп — перевод ждёт специалиста, близкие узнают сразу.</div></div>
+    <div><div class="h red">Спросить и задержать</div><div class="b">«Зачем вы переводите?» Узнали схему обмана или счёт мошенников — — перевод ждёт специалиста, близкие узнают сразу.</div></div>
   </div>
   <div class="folio"><span>04</span><span>Баллы — реальные значения из демо</span></div>
 </section>
@@ -353,7 +353,7 @@ table.mx{width:100%;border-collapse:collapse;margin-top:40px;font:26px/1.25 var(
       <div class="stamp">ДРОП<small>проверка человеком</small></div>
     </div>
   </div>
-  <div class="folio"><span>05</span><span>Веса подобраны вручную, их калибровка — первый шаг пилота</span></div>
+  <div class="folio"><span>05</span><span>Дроп — счёт, через который мошенники собирают и выводят чужие деньги. Веса подобраны вручную, калибровка — первый шаг пилота</span></div>
 </section>
 
 <!-- 6 -->
@@ -407,20 +407,20 @@ table.mx{width:100%;border-collapse:collapse;margin-top:40px;font:26px/1.25 var(
       <h3 class="green">Работает</h3>
       <ul>
         <li><b>Сквозной сценарий</b> трёх ролей, 9 демо-случаев</li>
-        <li><b>REST API</b> — встраивается в платёжный поток банка</li>
-        <li><b>104 автотеста</b>, демо работает без интернета</li>
+        <li><b>Роли и доступы:</b> выпустить задержанный перевод может только аналитик</li>
+        <li><b>114 автотестов</b>, демо работает без интернета</li>
       </ul>
     </div>
     <div>
       <h3 class="red">Пока симуляция</h3>
       <ul>
         <li>Клиенты, счета, сигналы телефона — синтетика</li>
-        <li>Уведомления и передача в АФЦ — запись в системе</li>
+        <li>Уведомления и передача в Антифрод-центр — запись в системе</li>
         <li>Режим с языковой моделью не измерен: нужен ключ API</li>
       </ul>
     </div>
   </div>
-  <div class="folio"><span>08</span><span>Python · FastAPI · SQLite</span></div>
+  <div class="folio"><span>08</span><span>Встраивается в платёжный поток банка как отдельный сервис проверки перевода</span></div>
 </section>
 
 <!-- 10 -->
@@ -437,9 +437,34 @@ table.mx{width:100%;border-collapse:collapse;margin-top:40px;font:26px/1.25 var(
     <div><div class="n">175&nbsp;млн&nbsp;₸</div><div class="l">если останавливаем 10%</div></div>
     <div><div class="n">700&nbsp;млн&nbsp;₸</div><div class="l">если останавливаем 40%</div></div>
     <div class="cost"><div class="n green">43&nbsp;000&nbsp;₸</div><div class="l">в месяц стоит ИИ: спрашиваем только про ~1% переводов</div></div>
-    <div class="cost"><div class="n">≈&nbsp;7</div><div class="l">полных ставок аналитиков: ~1&nbsp;000 задержек в день × 3&nbsp;минуты на кейс</div></div>
+    <div class="cost"><div class="n">7–30</div><div class="l">аналитиков: ~1&nbsp;000 задержек в день × 3–15 минут на кейс. Порог подбираем в теневом режиме</div></div>
   </div>
   <div class="folio"><span>09</span><span>35 млрд ₸ — допущение: 45 млрд ₸ в 2024 по МВД минус тренд 2026. Остальные числа — тоже допущения и цели</span></div>
+</section>
+
+<!-- legal -->
+<section class="slide">
+  <div class="kicker">Право и ответственность</div>
+  <h2>Задерживаем по закону. Деньги отпускает человек, а не модель.</h2>
+  <div class="build">
+    <div>
+      <h3 class="green">Основание и сроки</h3>
+      <ul>
+        <li><b>Ст. 25-1 Закона РК «О платежах и платёжных системах»:</b> банк вправе приостановить перевод с признаками мошенничества не дольше 5 рабочих дней</li>
+        <li><b>На деле — минуты:</b> специалист звонит примерно через 15 минут. Ошиблись — деньги уходят в тот же день</li>
+        <li><b>Согласие клиента:</b> вопрос о цели и доверенное лицо включаются в приложении. Ответ хранится в кейсе по правилам банка</li>
+      </ul>
+    </div>
+    <div>
+      <h3 class="red">Кто за что отвечает</h3>
+      <ul>
+        <li><b>Решение — только аналитик банка.</b> Клиент и доверенное лицо выпустить перевод не могут, это проверено тестами</li>
+        <li><b>Доверенное лицо</b> видит только факт проверки, без суммы и получателя. За решение не отвечает, может отказаться в любой момент</li>
+        <li><b>Владелец продукта</b> — антифрод BCC. Пилот начинаем в мягком режиме: предупреждение и уведомление близким, без задержки</li>
+      </ul>
+    </div>
+  </div>
+  <div class="folio"><span>10</span><span>Список признаков мошенничества банк закрепляет во внутренних правилах — в пилоте согласуем с юристами BCC</span></div>
 </section>
 
 <!-- 11 -->
@@ -453,7 +478,7 @@ table.mx{width:100%;border-collapse:collapse;margin-top:40px;font:26px/1.25 var(
     <div><div class="c"></div><div class="h">Пилот</div><div class="w">2–3 месяца</div><div class="b">5–10% клиентов, контрольная группа, трение ≤ 1%</div></div>
   </div>
   <div class="ask"><div class="k">Просим</div><div class="t">Обезличенную историю инцидентов и ментора из антифрода BCC. А вместе с АФЦ — обсудить межбанковый «индекс дропа»: без него переводы на Kaspi видны только наполовину.</div></div>
-  <div class="folio"><span>10</span><span>Qorgan · қорған — защита</span></div>
+  <div class="folio"><span>11</span><span>Qorgan · қорған — защита</span></div>
 </section>
 
 </div>
