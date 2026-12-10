@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowLeft, RotateCcw, SlidersHorizontal, WifiOff } from "lucide-react";
+import { ArrowLeft, Play, RotateCcw, SlidersHorizontal, WifiOff } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Logo, Toggle } from "../components/ui";
 import {
@@ -16,6 +16,7 @@ import {
 } from "../lib/api";
 import { type StreamState, useEvents } from "../lib/useEvents";
 import { CaseDetail, EventLog, Kpis, Queue } from "./Console";
+import { Finale, type Focus, ShowBar, type ShowFinale, type ShowStep } from "./Director";
 import { ClientPhone, PhoneFrame, TrustedPhone } from "./Phones";
 
 const LOG_SIZE = 14;
@@ -46,6 +47,8 @@ export default function DemoPage() {
   const [selected, setSelected] = useState<string | null>(null);
   const [toast, setToast] = useState("");
   const [showSignals, setShowSignals] = useState(false);
+  const [show, setShow] = useState<ShowStep | null>(null);
+  const [finale, setFinale] = useState<ShowFinale | null>(null);
 
   const scenario = useMemo(() => state?.scenarios.find((s) => s.id === scenarioId) ?? null, [state, scenarioId]);
   const client = useMemo(
@@ -186,6 +189,157 @@ export default function DemoPage() {
       await loadConsole();
     });
 
+  // --- «Сыграть всё»: scenario 2 end to end through the real API, with captions for the stage -------------
+  const live = useRef({ transfer, alerts, cases });
+  live.current = { transfer, alerts, cases };
+  const showGen = useRef(0);
+  const paused = useRef(false);
+  const skip = useRef<(() => void) | null>(null);
+
+  const stopped = (g: number) => g !== showGen.current;
+  const wait = (ms: number, g: number) =>
+    new Promise<void>((resolve, reject) => {
+      let left = ms;
+      let last = performance.now();
+      skip.current = () => (left = 0);
+      const tick = () => {
+        if (stopped(g)) return reject(new Error("stopped"));
+        const now = performance.now();
+        if (!paused.current) left -= now - last;
+        last = now;
+        if (left <= 0) return resolve();
+        window.setTimeout(tick, 50);
+      };
+      window.setTimeout(tick, 50);
+    });
+  const until = async (ready: () => boolean, g: number, what: string) => {
+    const t0 = performance.now();
+    while (!ready()) {
+      if (stopped(g)) throw new Error("stopped");
+      if (performance.now() - t0 > 20000) throw new Error(`не дождались: ${what}`);
+      await new Promise((r) => window.setTimeout(r, 100));
+    }
+  };
+
+  const stopShow = () => {
+    showGen.current++;
+    paused.current = false;
+    setShow(null);
+  };
+
+  const playAll = async () => {
+    const sc = state?.scenarios.find((x) => x.id === "fake_security");
+    if (!state || !sc) return;
+    const g = ++showGen.current;
+    paused.current = false;
+    setFinale(null);
+    const total = 7;
+    const step = (n: number, focus: Focus, caption: string, sub?: string, quote?: string) =>
+      setShow({ step: n, total, focus, caption, sub, quote, paused: false });
+    const who = state.clients.find((c) => c.id === sc.client_id);
+    const first = who?.name.split(" ")[0] ?? "Клиент";
+    const daughter = who?.trusted_contact ? `${who.trusted_contact.relation === "дочь" ? "Дочь" : who.trusted_contact.relation} ${who.trusted_contact.name}` : "Близкий";
+    const token = TOKEN.client(sc.client_id);
+    try {
+      step(1, null, "Готовим чистое демо", "Сброс переводов и кейсов");
+      await api("/api/demo/reset", TOKEN.analyst, { method: "POST" });
+      pick(state, sc.id);
+      setSelected(null);
+      setAlerts([]);
+      await loadConsole();
+
+      step(1, "client", `${first} звонит «служба безопасности банка»`, "Звонок идёт на второй телефон — приложение банка его не видит. «На вас оформляют кредит, переведите деньги на защищённый счёт».");
+      await wait(5500, g);
+
+      step(2, "client", `${first} сама переводит ${(sc.amount / 1000).toLocaleString("ru-RU")} тысяч тенге`, "Свой телефон, свой пароль, свой код. Для банка это обычный перевод.");
+      await wait(2500, g);
+      const sent = await api<Transfer>("/api/transfers", token, {
+        method: "POST",
+        body: {
+          client_id: sc.client_id,
+          recipient_id: sc.recipient_id,
+          amount: sc.amount,
+          purpose: sc.purpose,
+          session: { ...sc.session, local_hour: new Date().getHours() },
+        },
+      });
+      if (stopped(g)) return;
+      setTransfer(sent);
+      await wait(1500, g);
+
+      const why = sent.assessment.reasons
+        .filter((r) => r.points > 0)
+        .slice(0, 2)
+        .map((r) => r.text)
+        .join(" · ");
+      step(3, "client", `Балл риска ${sent.assessment.score} из 100 — Qorgan спрашивает: «Зачем вы переводите?»`, why);
+      await wait(5000, g);
+
+      let held = sent;
+      if (sent.status === "awaiting_answer" && sc.suggested_answer) {
+        step(4, "client", `${first} отвечает так, как ей продиктовали`, "И на вопрос «вам кто-то подсказывает?» говорит «нет».", sc.suggested_answer);
+        await wait(Math.min(7000, 1800 + sc.suggested_answer.length * 18), g);
+        held = await api<Transfer>(`/api/transfers/${sent.id}/answer`, token, {
+          method: "POST",
+          body: { answer: sc.suggested_answer, someone_instructing: false },
+        });
+        if (stopped(g)) return;
+        setTransfer(held);
+      }
+
+      step(5, "client", "ИИ узнал схему по её же словам — перевод задержан", "Деньги остаются на счёте. Специалист банка перезвонит в течение 15 минут.");
+      await wait(5000, g);
+
+      step(6, "trusted", `${daughter} получает сигнал`, "Без суммы и получателя: только что маме, возможно, звонят мошенники.");
+      await until(() => live.current.alerts.some((a) => a.transfer_id === held.id), g, "сигнал близкому");
+      await wait(4000, g);
+      const alert = live.current.alerts.find((a) => a.transfer_id === held.id);
+      if (alert && alert.status === "new") {
+        await api(`/api/alerts/${alert.id}/respond`, TOKEN.trusted(alert.client_id), { method: "POST", body: { response: "scam" } });
+        step(6, "trusted", `${daughter} отвечает: «Это мошенники»`, "Её ответ сразу попадает в кейс аналитика.");
+        await wait(3500, g);
+      }
+
+      step(7, "analyst", "Аналитик видит кейс целиком", "Балл и причины, ответ клиента, схема, сигнал близкого — и срок 15 минут.");
+      await until(() => live.current.cases.some((c) => c.id === held.id), g, "кейс у аналитика");
+      setSelected(held.id);
+      await wait(6000, g);
+      await api(`/api/cases/${held.id}/decision`, TOKEN.analyst, { method: "POST", body: { decision: "reject" } });
+      step(7, "analyst", "Перевод отклонён, счёт получателя — в стоп-листе", "Следующей жертве на этот счёт перевести уже не дадут.");
+      await loadConsole();
+      await wait(3500, g);
+      setShow(null);
+      setFinale({ amount: sc.amount, score: held.assessment.score, client: first });
+    } catch (e) {
+      if ((e as Error).message === "stopped" || stopped(g)) return;
+      setShow(null);
+      notify(`Сценарий остановлен: ${(e as Error).message}`);
+    }
+  };
+
+  // keyboard for the stage: space pauses, → skips the wait, Esc stops
+  useEffect(() => {
+    if (!show) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement | null)?.closest?.("input, textarea, select")) return;
+      if (e.key === " ") {
+        e.preventDefault();
+        paused.current = !paused.current;
+        setShow((s) => (s ? { ...s, paused: paused.current } : s));
+      } else if (e.key === "ArrowRight") skip.current?.();
+      else if (e.key === "Escape") stopShow();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [show]);
+
+  // the panel in focus comes into view on narrow screens
+  useEffect(() => {
+    const focus = show?.focus;
+    if (!focus) return;
+    document.querySelector(`[data-panel="${focus}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [show?.focus]);
+
   if (fatal)
     return (
       <main className="grid min-h-svh place-items-center p-6 text-center">
@@ -223,6 +377,9 @@ export default function DemoPage() {
             </span>
           )}
           <div className="ml-auto flex flex-wrap items-center gap-1.5">
+            <button type="button" className="btn btn-primary btn-sm min-h-10" onClick={() => void playAll()} disabled={!state || Boolean(show)}>
+              <Play size={16} aria-hidden="true" /> Сыграть всё
+            </button>
             <StreamDot label="клиент" state={clientStream} />
             <StreamDot label="близкий" state={trustedStream} />
             <StreamDot label="аналитик" state={analystStream} />
@@ -307,9 +464,13 @@ export default function DemoPage() {
         </div>
       </header>
 
-      <main className="mx-auto grid max-w-[1680px] gap-5 px-4 py-6 sm:px-6 md:grid-cols-2 2xl:grid-cols-[350px_320px_minmax(0,1fr)]">
+      <main
+        data-focus={show?.focus ?? "none"}
+        className={`demo-stage mx-auto grid max-w-[1680px] gap-5 px-4 py-6 sm:px-6 md:grid-cols-2 2xl:grid-cols-[350px_320px_minmax(0,1fr)] ${show ? "pb-64" : ""}`}
+      >
         {state && client ? (
           <>
+            <div data-panel="client" className="demo-panel min-w-0">
             <PhoneFrame
               label="Телефон клиента"
               title="Клиент"
@@ -326,6 +487,8 @@ export default function DemoPage() {
                 actions={actions}
               />
             </PhoneFrame>
+            </div>
+            <div data-panel="trusted" className="demo-panel min-w-0">
             <PhoneFrame
               label="Телефон доверенного лица"
               title="Доверенное лицо"
@@ -333,6 +496,7 @@ export default function DemoPage() {
             >
               <TrustedPhone client={client} alerts={alerts} respond={respond} notify={notify} />
             </PhoneFrame>
+            </div>
           </>
         ) : (
           <>
@@ -341,7 +505,7 @@ export default function DemoPage() {
           </>
         )}
 
-        <section aria-label="Консоль аналитика" className="flex min-w-0 flex-col md:col-span-2 2xl:col-span-1">
+        <section data-panel="analyst" aria-label="Консоль аналитика" className="demo-panel flex min-w-0 flex-col md:col-span-2 2xl:col-span-1">
           <div className="mb-3 flex items-baseline justify-between px-1">
             <h2 className="text-sm font-bold">Консоль аналитика антифрода</h2>
             <span className="text-xs text-muted">обновляется по событиям, без опроса</span>
@@ -371,6 +535,23 @@ export default function DemoPage() {
         </section>
       </main>
 
+      <style>{STAGE_CSS}</style>
+      <AnimatePresence>
+        {show && (
+          <ShowBar
+            show={show}
+            onPause={() => {
+              paused.current = !paused.current;
+              setShow((s) => (s ? { ...s, paused: paused.current } : s));
+            }}
+            onNext={() => skip.current?.()}
+            onStop={stopShow}
+          />
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {finale && <Finale finale={finale} onAgain={() => void playAll()} onClose={() => setFinale(null)} />}
+      </AnimatePresence>
       <AnimatePresence>
         {toast && (
           <motion.div
@@ -387,3 +568,16 @@ export default function DemoPage() {
     </div>
   );
 }
+
+/** While the scripted run plays, the panel in focus glows and the others step back. */
+const STAGE_CSS = `
+.demo-panel{transition:opacity .35s ease,transform .35s cubic-bezier(.22,1,.36,1),filter .35s ease}
+.demo-stage:not([data-focus="none"]) .demo-panel{opacity:.38;filter:saturate(.6)}
+.demo-stage[data-focus="client"] [data-panel="client"],
+.demo-stage[data-focus="trusted"] [data-panel="trusted"],
+.demo-stage[data-focus="analyst"] [data-panel="analyst"]{opacity:1;filter:none;transform:translateY(-4px)}
+.demo-stage[data-focus="client"] [data-panel="client"] > *,
+.demo-stage[data-focus="trusted"] [data-panel="trusted"] > *{box-shadow:0 0 0 2px rgba(169,220,255,.55),0 0 60px -10px rgba(169,220,255,.45);border-radius:2.25rem}
+.demo-stage[data-focus="analyst"] [data-panel="analyst"] .glass{box-shadow:0 0 0 2px rgba(169,220,255,.55),0 0 60px -10px rgba(169,220,255,.45)}
+@media (prefers-reduced-motion:reduce){.demo-panel{transition:none;transform:none!important}}
+`;
