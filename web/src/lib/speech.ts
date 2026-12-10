@@ -148,6 +148,9 @@ const ctor = (): (new () => Recognition) | null => {
 
 export const canListen = (): boolean => ctor() !== null;
 
+/** Safari runs speech recognition only from a tap and gives one phrase per start. */
+const SAFARI = typeof navigator !== "undefined" && /^((?!chrome|chromium|crios|fxios|edg|android).)*safari/i.test(navigator.userAgent);
+
 export interface Listening {
   /** Finish now and deliver what was heard. */
   stop(): void;
@@ -160,7 +163,7 @@ export function listen(lang: Lang, onText: (text: string) => void, onDone: (text
   if (!Ctor) return null;
   const rec = new Ctor();
   rec.lang = lang === "kk" ? "kk-KZ" : "ru-RU";
-  rec.continuous = true;
+  rec.continuous = !SAFARI; // Safari: one phrase per tap
   rec.interimResults = true;
   let final = "";
   let interim = "";
@@ -181,13 +184,19 @@ export function listen(lang: Lang, onText: (text: string) => void, onDone: (text
     arm(1600);
   };
   rec.onerror = (e) => {
-    if (e.error === "not-allowed" || e.error === "service-not-allowed") error = "Нет доступа к микрофону. Напишите ответ.";
-    else if (e.error === "network") error = "Распознаванию речи нужен интернет. Напишите ответ.";
-    else if (e.error === "language-not-supported") error = "Браузер не распознаёт этот язык. Напишите ответ.";
+    if (e.error === "not-allowed" || e.error === "service-not-allowed")
+      error = SAFARI
+        ? "Нет доступа к распознаванию речи: разрешите микрофон для сайта и включите Диктовку в macOS (Клавиатура → Диктовка)."
+        : "Нет доступа к микрофону: разрешите его в адресной строке браузера.";
+    else if (e.error === "audio-capture") error = "Микрофон не найден или занят другой программой.";
+    else if (e.error === "network") error = "Распознаванию речи нужен интернет. Нажмите готовый ответ.";
+    else if (e.error === "language-not-supported") error = "Браузер не распознаёт этот язык. Нажмите готовый ответ.";
+    else if (e.error === "no-speech") error = "Не услышали голос. Говорите ближе к микрофону.";
   };
   rec.onend = () => {
     window.clearTimeout(silence);
-    onDone((final + interim).trim(), error);
+    const said = (final + interim).trim();
+    onDone(said, said ? null : error ?? "Не расслышали. Нажмите на микрофон и скажите ещё раз.");
   };
   try {
     rec.start();

@@ -41,7 +41,7 @@ const STATUS: Record<Phase, string> = {
   idle: "Нажмите и ответьте вслух",
   speaking: "Говорит Qorgan · нажмите, чтобы перебить",
   listening: "Слушаю · говорите, пауза — отправка",
-  await: "Ваша очередь: микрофон или текст",
+  await: "Ваша очередь: нажмите на микрофон и говорите — или напишите",
   thinking: "Qorgan готовит ответ…",
   done: "Разговор окончен",
 };
@@ -74,6 +74,22 @@ const recognitionCtor = (): RecognitionCtor | null => {
   const w = window as unknown as { SpeechRecognition?: RecognitionCtor; webkitSpeechRecognition?: RecognitionCtor };
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 };
+
+/** Safari runs speech recognition only from a tap and not alongside another microphone capture. */
+const SAFARI = typeof navigator !== "undefined" && /^((?!chrome|chromium|crios|fxios|edg|android).)*safari/i.test(navigator.userAgent);
+
+/** Recognition errors in words a presenter can act on. "" for the ones that need no message. */
+function speechError(code: string): string {
+  if (code === "not-allowed" || code === "service-not-allowed")
+    return SAFARI
+      ? "Нет доступа к распознаванию речи. Разрешите микрофон для сайта и включите Диктовку в настройках macOS (Клавиатура → Диктовка)."
+      : "Нет доступа к микрофону. Разрешите его в адресной строке браузера (значок камеры/микрофона).";
+  if (code === "audio-capture") return "Микрофон не найден или занят другой программой (Zoom, Meet). Закройте её и попробуйте снова.";
+  if (code === "network") return "Распознаванию речи нужен интернет. Напишите ответ или включите сценарий ниже.";
+  if (code === "language-not-supported") return "Браузер не распознаёт этот язык. Переключите на RU или напишите ответ.";
+  if (code === "no-speech") return "Не услышали голос. Говорите ближе к микрофону.";
+  return "";
+}
 
 const synth = (): SpeechSynthesis | null => (typeof window !== "undefined" && "speechSynthesis" in window ? window.speechSynthesis : null);
 
@@ -138,7 +154,8 @@ export default function VoiceAssistant({ onTurn, loadOpening, amount, recipient 
   const runRef = useRef<Run | null>(null);
   const voiceRef = useRef(true);
   const liveRef = useRef(false); // started from the microphone: keep listening after each question
-  const pending = useRef<string | null>(null); // typed before the conversation: sent after the first question
+  const pending = useRef<string | null>(null);
+  const tapping = useRef(false); // inside a click on the microphone // typed before the conversation: sent after the first question
   const timers = useRef(new Set<number>());
   const recRef = useRef<Recognition | null>(null);
   const mic = useRef<{ stream: MediaStream; ctx: AudioContext; an: AnalyserNode; buf: Float32Array<ArrayBuffer> } | null>(null);
@@ -377,26 +394,33 @@ export default function VoiceAssistant({ onTurn, loadOpening, amount, recipient 
     later(step, 450);
   };
 
-  const listen = async (g: number) => {
+  /**
+   * Starts speech recognition. It must start synchronously inside the click: Safari refuses a start that
+   * comes after an await or with no tap at all, and it cannot run recognition and a second microphone
+   * capture (the waveform meter) at once. So in Safari: no meter, one phrase per tap, no auto-listening.
+   */
+  const listen = (g: number) => {
     const Ctor = recognitionCtor();
     if (!Ctor) {
-      setError("Этот браузер не распознаёт речь. Напишите ответ или включите сценарий ниже.");
+      setError("Этот браузер не распознаёт речь — откройте сайт в Chrome или напишите ответ.");
       setPhaseBoth("await");
       inputRef.current?.focus();
       return;
     }
-    setPhaseBoth("listening");
+    if (SAFARI && !tapping.current) {
+      setPhaseBoth("await"); // Safari: the next tap on the microphone starts listening
+      return;
+    }
     setDraft("");
     setError(null);
-    await openMic();
-    if (g !== gen.current) return;
     const rec = new Ctor();
     rec.lang = langRef.current === "kk" ? "kk-KZ" : "ru-RU";
-    rec.continuous = true;
+    rec.continuous = !SAFARI;
     rec.interimResults = true;
     rec.maxAlternatives = 1;
     let final = "";
     let interim = "";
+    let problem = "";
     let silence = 0;
     const arm = (ms: number) => {
       window.clearTimeout(silence);
@@ -414,31 +438,35 @@ export default function VoiceAssistant({ onTurn, loadOpening, amount, recipient 
       arm(1700); // a pause after speech sends the answer
     };
     rec.onerror = (e) => {
-      if (e.error === "not-allowed" || e.error === "service-not-allowed") setError("Нет доступа к микрофону. Разрешите его в браузере или напишите ответ.");
-      else if (e.error === "network") setError("Распознаванию речи нужен интернет. Напишите ответ или включите сценарий ниже.");
-      else if (e.error === "language-not-supported") setError("Браузер не распознаёт этот язык. Напишите ответ.");
+      problem = speechError(e.error);
     };
     rec.onend = () => {
       window.clearTimeout(silence);
       if (recRef.current !== rec) return;
       recRef.current = null;
+      closeMic();
       if (g !== gen.current) return;
       const said = (final + interim).trim();
       if (said) submit(said, g);
       else {
         setDraft("");
         setPhaseBoth("await");
+        setError(problem || "Не расслышали. Нажмите на микрофон и скажите ещё раз — или напишите ответ.");
       }
     };
     recRef.current = rec;
     try {
       rec.start();
-      arm(9000); // nobody spoke: hand the turn back
-      later(() => recRef.current === rec && rec.stop(), 30000);
-    } catch {
+    } catch (e) {
       recRef.current = null;
       setPhaseBoth("await");
+      setError(`Микрофон не включился: ${(e as Error).message}`);
+      return;
     }
+    setPhaseBoth("listening");
+    arm(9000); // nobody spoke: hand the turn back
+    later(() => recRef.current === rec && rec.stop(), 30000);
+    if (!SAFARI) void openMic(); // the waveform meter, after recognition has started
   };
 
   const clientTurn = (g: number) => {
@@ -453,7 +481,7 @@ export default function VoiceAssistant({ onTurn, loadOpening, amount, recipient 
       const i = turnsRef.current.filter((t) => t.role === "client").length;
       if (i < answers.length) return typeOut(answers[i], g);
     }
-    if (liveRef.current) void listen(g);
+    if (liveRef.current) listen(g);
     else {
       setPhaseBoth("await");
       inputRef.current?.focus({ preventScroll: true });
@@ -488,7 +516,7 @@ export default function VoiceAssistant({ onTurn, loadOpening, amount, recipient 
     runRef.current = mode === "live" || mode === "text" ? null : mode;
     setRun(runRef.current);
     liveRef.current = mode === "live" && recognitionCtor() !== null;
-    if (liveRef.current) void openMic(); // the permission prompt shows while Qorgan speaks
+    if (liveRef.current && !SAFARI) void openMic(); // the permission prompt shows while Qorgan speaks
     ensurePlayer(); // inside the click: browsers unlock audio only on a gesture
     const lang = langRef.current;
     const first = OPENING[lang];
@@ -514,12 +542,17 @@ export default function VoiceAssistant({ onTurn, loadOpening, amount, recipient 
 
   const onMic = () => {
     const g = gen.current;
-    if (phase === "idle" || phase === "done") start("live");
-    else if (phase === "speaking") finishSpeech.current?.();
-    else if (phase === "listening" && !runRef.current) recRef.current?.stop();
-    else if (phase === "await") {
-      liveRef.current = true;
-      void listen(g);
+    tapping.current = true; // everything below runs inside this tap, so Safari lets recognition start
+    try {
+      if (phase === "idle" || phase === "done") start("live");
+      else if (phase === "speaking") finishSpeech.current?.();
+      else if (phase === "listening" && !runRef.current) recRef.current?.stop();
+      else if (phase === "await") {
+        liveRef.current = true;
+        listen(g);
+      }
+    } finally {
+      tapping.current = false;
     }
   };
 
@@ -1014,6 +1047,8 @@ const CSS = `
 .va-lang button.on{color:#101010;background:#e9e9e9}
 .va-mic{width:66px;height:66px;border-radius:50%;color:#101010!important;background:linear-gradient(200deg,#fff 15%,#8a8a8a 100%);box-shadow:inset -4px 4px 10px rgba(255,255,255,.55),0 10px 30px rgba(0,0,0,.45)}
 .va-mic.rec{background:linear-gradient(200deg,#ffd0da 10%,#ff6f91 100%);box-shadow:0 0 0 6px rgba(255,111,145,.15),0 10px 30px rgba(255,111,145,.25);animation:va-ring 1.6s ease-out infinite}
+.va[data-phase="await"] .va-mic{animation:va-wait 1.8s ease-out infinite}
+@keyframes va-wait{0%{box-shadow:0 0 0 0 rgba(169,220,255,.45),0 10px 30px rgba(0,0,0,.45)}100%{box-shadow:0 0 0 16px rgba(169,220,255,0),0 10px 30px rgba(0,0,0,.45)}}
 @keyframes va-ring{0%{box-shadow:0 0 0 0 rgba(255,111,145,.35),0 10px 30px rgba(255,111,145,.25)}100%{box-shadow:0 0 0 14px rgba(255,111,145,0),0 10px 30px rgba(255,111,145,.25)}}
 .va-voice{width:48px;height:48px;border-radius:50%;background:rgba(255,255,255,.06);box-shadow:inset 0 0 0 1px rgba(255,255,255,.1)}
 .va-voice.on{color:#a9dcff}
