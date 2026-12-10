@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from app.config import Effort, get_settings
+from app.config import Effort, Speed, get_settings
 from app.llm import LLMResult, placeholder, structured
 
 ModelTier = Literal["main", "fast"]
@@ -37,6 +37,8 @@ class Task[InT: BaseModel, OutT: BaseModel](ABC):
     effort: Effort | None = None
     """Anthropic effort level; None = model default."""
     max_tokens: int = 2048
+    speed: Speed = "standard"
+    """"fast" = Anthropic fast mode: faster output at a higher price (for answers someone waits on)."""
     examples: Sequence[InT] = ()
     """Sample inputs shown in the playground and OpenAPI docs."""
 
@@ -80,6 +82,7 @@ class Task[InT: BaseModel, OutT: BaseModel](ABC):
             max_tokens=self.max_tokens,
             use_cache=use_cache,
             degrade_on_error=degrade_on_error,
+            speed=self.speed,
         )
         return dataclasses.replace(result, output=self.postprocess(payload, result.output))
 

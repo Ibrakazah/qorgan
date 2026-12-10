@@ -26,12 +26,14 @@ from typing import Any, Final, Literal
 from pydantic import BaseModel, Field
 
 from app.llm import get_llm
-from app.qorgan import store
+from app.qorgan import store, voice
 from app.qorgan.bank_sim import CLIENTS, RECIPIENTS, SessionSignals, get_client, get_recipient
 from app.qorgan.policy import AMBIGUOUS_NONE, SCRIPT_CONFIDENCE_TO_HOLD, decide_after_check
 from app.qorgan.risk import RiskAssessment, TransferRequest, assess
 from app.tasks import get_task
+from app.tasks.safety_dialog import DialogTurn, Lang, SafetyDialogInput, SafetyDialogOutput
 from app.tasks.scam_script import CLIENT_ADVICE, SCRIPT_TITLES, ScamScriptInput, ScamScriptOutput
+from app.tasks.scam_trainer import ScamTrainerInput, ScamTrainerOutput, TrainerTurn
 
 AnalystDecision = Literal["release", "reject", "false_positive"]
 TrustedResponse = Literal["scam", "ok"]
@@ -273,6 +275,40 @@ async def check_story(text: str, on_call: bool) -> dict[str, Any]:
         "signals": out.signals,
         "advice": CLIENT_ADVICE[out.script],
         "ai_mode": "rules" if get_llm().mock else "llm",
+    }
+
+
+async def assistant_turn(turns: list[DialogTurn], lang: Lang) -> dict[str, Any]:
+    """One step of the spoken safety check on the site. Nothing is stored: it is a demo of the dialogue,
+    the real transfer flow keeps using `answer_safety_check`."""
+    payload = SafetyDialogInput(turns=turns, lang=lang)
+    result = await get_task("safety_dialog").run(payload)
+    out: SafetyDialogOutput = result.output
+    meta = result.meta
+    speech = voice.prepare(out.reply, lang)  # the URL now, the audio streams when the browser asks
+    return {
+        **out.model_dump(),
+        "title": SCRIPT_TITLES[out.script],
+        "advice": CLIENT_ADVICE[out.script],
+        "ai_mode": meta.source,
+        "model": meta.model if meta.source in ("llm", "cache") else "offline",
+        "latency_ms": round(meta.latency_ms),
+        "speech": speech.model_dump() if speech else None,
+    }
+
+
+async def trainer_turn(turns: list[TrainerTurn], lang: Lang) -> dict[str, Any]:
+    """One exchange of the training call: the «scammer»'s next line and how the client is doing."""
+    result = await get_task("scam_trainer").run(ScamTrainerInput(turns=turns, lang=lang))
+    out: ScamTrainerOutput = result.output
+    meta = result.meta
+    speech = voice.prepare(out.reply, lang, "caller")
+    return {
+        **out.model_dump(),
+        "ai_mode": meta.source,
+        "model": meta.model if meta.source in ("llm", "cache") else "offline",
+        "latency_ms": round(meta.latency_ms),
+        "speech": speech.model_dump() if speech else None,
     }
 
 

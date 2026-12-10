@@ -24,7 +24,7 @@ plugins = ["pydantic.mypy"]
 files = ["app", "evals", "scripts", "tests"]
 
 [[tool.mypy.overrides]]
-module = ["scripts.build_deck", "scripts.record_demo", "scripts.render_deck"]  # media tooling (pptx/playwright lack stubs), not the product
+module = ["scripts.build_deck", "scripts.record_demo", "scripts.render_deck", "scripts.make_call_audio"]  # media tooling (pptx/playwright lack stubs), not the product
 ignore_errors = true
 
 [[tool.mypy.overrides]]

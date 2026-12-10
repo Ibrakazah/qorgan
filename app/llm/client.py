@@ -25,7 +25,7 @@ from typing import Any, Literal, Union, get_args, get_origin
 
 from pydantic import BaseModel, ValidationError
 
-from app.config import Effort, Settings, get_settings
+from app.config import Effort, Settings, Speed, get_settings
 from app.llm.cache import DiskCache, cache_key
 from app.llm.errors import LLMError, LLMOutputError
 from app.llm.pricing import estimate_cost
@@ -89,6 +89,7 @@ class LLMClient:
         max_tokens: int = DEFAULT_MAX_TOKENS,
         use_cache: bool = True,
         degrade_on_error: bool | None = None,
+        speed: Speed = "standard",
     ) -> LLMResult[T]:
         """Ask the model for a JSON answer that validates against `schema`.
 
@@ -103,6 +104,8 @@ class LLMClient:
             max_tokens: Output cap (includes thinking tokens on Claude).
             use_cache: Read/write the disk cache.
             degrade_on_error: Return `fallback()` instead of raising; defaults to LLM_DEGRADE_ON_ERROR.
+            speed: "fast" asks Anthropic for fast mode (same model, faster output, higher price);
+                ignored by other providers. Does not change the answer, so it is not part of the cache key.
         """
         model = model or self.settings.llm_model
         effort = self.settings.llm_effort or effort
@@ -135,7 +138,7 @@ class LLMClient:
                 return self._finish(LLMResult(output=output, meta=meta("cache", **entry.get("usage", {}))))
 
         request = CompletionRequest(
-            system=system, user=user, schema=schema, model=model, max_tokens=max_tokens, effort=effort
+            system=system, user=user, schema=schema, model=model, max_tokens=max_tokens, effort=effort, speed=speed
         )
         try:
             output, completion, attempts = await self._complete_with_retries(request, schema)
@@ -303,6 +306,7 @@ async def structured[T: BaseModel](
     max_tokens: int = DEFAULT_MAX_TOKENS,
     use_cache: bool = True,
     degrade_on_error: bool | None = None,
+    speed: Speed = "standard",
 ) -> LLMResult[T]:
     """Shortcut for `get_llm().structured(...)` — see `LLMClient.structured` for arguments."""
     return await get_llm().structured(
@@ -315,4 +319,5 @@ async def structured[T: BaseModel](
         max_tokens=max_tokens,
         use_cache=use_cache,
         degrade_on_error=degrade_on_error,
+        speed=speed,
     )

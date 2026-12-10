@@ -19,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import get_settings
 from app.llm import LLMError, UsageTotals, get_llm
-from app.qorgan import service, store
+from app.qorgan import service, store, voice
 from app.qorgan.api import router as qorgan_router
 from app.schemas import (
     MAX_BATCH_ITEMS,
@@ -46,7 +46,9 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     with store.tx():  # first start: seed the synthetic demo history (once, even with several workers)
         if not store.find("transfers", limit=1):
             service.reset_demo()
+    warm = asyncio.create_task(voice.warm_up())  # fixed lines of the spoken check, in the background
     yield
+    warm.cancel()
     await get_llm().aclose()
 
 

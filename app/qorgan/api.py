@@ -5,18 +5,26 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import time
+from collections import defaultdict, deque
 from collections.abc import AsyncGenerator
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
+from app.config import get_settings
 from app.llm import get_llm
-from app.qorgan import service
+from app.qorgan import service, voice
 from app.qorgan.auth import Principal, principal, require, stream_principal
 from app.qorgan.bank_sim import CLIENTS, RECIPIENTS, SCENARIOS
 from app.qorgan.risk import RiskAssessment, TransferRequest
+from app.tasks.safety_dialog import OPENING, DialogTurn, Lang, Stage, Technique
+from app.tasks.scam_script import Script
+from app.tasks.scam_trainer import OPENING as CALL_OPENING
+from app.tasks.scam_trainer import OPENING_TECHNIQUES, TrainerTurn
+from app.tasks.scam_trainer import State as TrainerState
 
 Who = Annotated[Principal, Depends(principal)]
 
@@ -70,6 +78,68 @@ class StoryCheck(BaseModel):
     ai_mode: Literal["rules", "llm"]
 
 
+class AssistantBody(BaseModel):
+    turns: list[DialogTurn] = Field(min_length=1, max_length=12)
+    lang: Lang = "ru"
+
+
+class AssistantReply(BaseModel):
+    reply: str = Field(description="Что Qorgan говорит вслух.")
+    stage: Stage
+    risk: int
+    script: Script
+    title: str
+    techniques: list[Technique]
+    evidence: list[str]
+    analyst_note: str
+    advice: str
+    ai_mode: Literal["llm", "cache", "mock", "fallback"]
+    model: str
+    latency_ms: int
+    speech: voice.Speech | None = Field(default=None, description="Нейроголос реплики; null — говорит браузер.")
+
+
+class TrainerBody(BaseModel):
+    turns: list[TrainerTurn] = Field(min_length=2, max_length=14)
+    lang: Lang = "ru"
+
+
+class TrainerReply(BaseModel):
+    reply: str = Field(description="Что «мошенник» говорит дальше.")
+    techniques: list[Technique]
+    state: TrainerState
+    coach: str
+    ai_mode: Literal["llm", "cache", "mock", "fallback"]
+    model: str
+    latency_ms: int
+    speech: voice.Speech | None = None
+
+
+class TrainerOpening(BaseModel):
+    line: str
+    techniques: list[Technique]
+    speech: voice.Speech | None
+
+
+class _RateLimit:
+    """Sliding one-minute window per client address: the spoken check spends the owner's API key."""
+
+    def __init__(self) -> None:
+        self._hits: defaultdict[str, deque[float]] = defaultdict(deque)
+
+    def check(self, key: str, per_minute: int) -> None:
+        now = time.monotonic()
+        hits = self._hits[key]
+        while hits and now - hits[0] > 60:
+            hits.popleft()
+        if len(hits) >= per_minute:
+            raise HTTPException(status_code=429, detail="Слишком много запросов. Подождите минуту.")
+        hits.append(now)
+
+
+_assistant_limit = _RateLimit()
+
+
 def _guard(fn: Any, *args: Any) -> Any:
     try:
         return fn(*args)
@@ -105,6 +175,51 @@ async def story_check(body: StoryBody, who: Who) -> StoryCheck:
     """Симулятор на главной: какой мошеннический сценарий похож на рассказ. Ничего не сохраняет."""
     require(who, "client", "analyst")
     return StoryCheck.model_validate(await service.check_story(body.text, body.on_call))
+
+
+@router.post("/assistant/turn")
+async def assistant_turn(body: AssistantBody, request: Request) -> AssistantReply:
+    """Голосовая проверка на сайте: следующая реплика Qorgan, риск и решение. Ничего не сохраняет."""
+    if body.turns[-1].role != "client":
+        raise HTTPException(status_code=422, detail="Последняя реплика должна быть ответом клиента")
+    _assistant_limit.check(request.client.host if request.client else "?", get_settings().assistant_rate_per_min)
+    return AssistantReply.model_validate(await service.assistant_turn(body.turns, body.lang))
+
+
+@router.get("/trainer/opening")
+async def trainer_opening(lang: Lang = "ru") -> TrainerOpening:
+    """Первая реплика учебного звонка (сайт загружает её заранее)."""
+    line = CALL_OPENING[lang]
+    return TrainerOpening(line=line, techniques=list(OPENING_TECHNIQUES), speech=voice.prepare(line, lang, "caller"))
+
+
+@router.post("/trainer/turn")
+async def trainer_turn(body: TrainerBody, request: Request) -> TrainerReply:
+    """Тренажёр: следующая реплика «мошенника», приёмы давления и исход. Ничего не сохраняет."""
+    if body.turns[-1].role != "client":
+        raise HTTPException(status_code=422, detail="Последняя реплика должна быть ответом клиента")
+    _assistant_limit.check(request.client.host if request.client else "?", get_settings().assistant_rate_per_min)
+    return TrainerReply.model_validate(await service.trainer_turn(body.turns, body.lang))
+
+
+@router.get("/tts/opening")
+async def tts_opening(lang: Lang = "ru") -> voice.Speech | None:
+    """Нейроголос первого вопроса Qorgan (сайт загружает его заранее). null — говорит браузер."""
+    return voice.prepare(OPENING[lang], lang)
+
+
+@router.get("/tts/{name}")
+async def tts_clip(name: str) -> Response:
+    """Реплика Qorgan голосом: из кэша или потоком, пока идёт синтез. Имя — хэш текста, который сервер
+    сам зарегистрировал; произвольный текст здесь не озвучить."""
+    key = name.removesuffix(".mp3")
+    path = voice.audio_file(key)
+    if path is not None:
+        return FileResponse(path, media_type="audio/mpeg", headers={"Cache-Control": "public, max-age=31536000"})
+    chunks = voice.stream(key)
+    if chunks is None:
+        raise HTTPException(status_code=404, detail="Нет такой записи")
+    return StreamingResponse(chunks, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
 
 
 @router.post("/transfers")

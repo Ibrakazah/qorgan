@@ -69,8 +69,8 @@ class AnthropicProvider:
         # On a safety-classifier refusal the API re-runs the request on a recommended model.
         use_fallback = self._refusal_fallback and request.model in _SERVER_FALLBACK_MODELS
 
-        try:
-            response = await self._client.beta.messages.create(
+        async def send(fast: bool) -> anthropic.types.beta.BetaMessage:
+            return await self._client.beta.messages.create(
                 model=request.model,
                 max_tokens=request.max_tokens,
                 # The system prompt is identical for every call of a task -> cache it.
@@ -79,7 +79,20 @@ class AnthropicProvider:
                 output_config=output_config,
                 betas=[_SERVER_FALLBACK_BETA] if use_fallback else anthropic.omit,
                 fallbacks="default" if use_fallback else anthropic.omit,
+                speed="fast" if fast else anthropic.omit,
             )
+
+        try:
+            if request.speed != "fast":
+                response = await send(False)
+            else:
+                try:
+                    response = await send(True)
+                except (anthropic.RateLimitError, anthropic.BadRequestError) as exc:
+                    # Fast mode has its own rate limit and is not on every model: same request at standard speed.
+                    if isinstance(exc, anthropic.BadRequestError) and "speed" not in str(exc.message).lower():
+                        raise
+                    response = await send(False)
         except anthropic.AuthenticationError as exc:
             raise LLMConfigError("Anthropic rejected the API key (check ANTHROPIC_API_KEY)") from exc
         except anthropic.PermissionDeniedError as exc:
