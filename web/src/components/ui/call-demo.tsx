@@ -23,8 +23,8 @@ interface CallDemoProps {
   demoHref: string;
 }
 
-/** Pressure techniques in the order they appear, with their colour. */
-const TECH: Record<string, string> = {
+/** Pressure techniques in the order they appear, with their colour (shared with the spoken check). */
+export const TECH: Record<string, string> = {
   Авторитет: "#8fb4ff",
   Страх: "#ff8f7d",
   Срочность: "#ffc463",

@@ -1,7 +1,12 @@
-import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
-import { checkStory } from "../../lib/api"
-import MosaicHero, { type MosaicChannel } from "./mosaic-hero"
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
+import { assistantTurn, checkStory, getState, openingSpeech, trainerOpening, trainerTurn } from "../../lib/api"
+import MosaicHero, { layoutPixels, type MosaicChannel } from "./mosaic-hero"
+import SiteSky from "./site-sky"
 import CallDemo from "./call-demo"
+import VoiceAssistant from "./voice-assistant"
+import ScamTrainer from "./scam-trainer"
+import MuleRadar from "./mule-radar"
+import ProgressBoard from "./progress-board"
 import callData from "../../assets/call/call-data"
 import callAudio from "../../assets/call/scam-call.m4a"
 
@@ -132,19 +137,61 @@ const vars = (o: Record<string, string | number>) => o as unknown as CSSProperti
 /** Inline reveal settings: delay, rise and slide. */
 const rv = (ms: number, y = 30, x = 0) => vars({ "--rd": ms + "ms", "--ry": y + "px", "--rx": x + "px" })
 
+/** Pixel size of section headings: the first screen's lettering, smaller as the screen narrows. */
+const pixelSize = (width: number) => (width >= 1000 ? 6 : width >= 700 ? 4.6 : 3.3)
+
+/**
+ * Section heading in the first screen's pixel lettering. Words wrap to the container; the pixels light up
+ * left to right when the section comes into view, and ice-blue under the cursor. Screen readers get the text.
+ */
 function Words({ text, start, as = "h2", className = "" }: { text: string; start: number; as?: "h1" | "h2"; className?: string }) {
   const El = as
-  const words = text.split(" ")
+  const box = useRef<HTMLDivElement | null>(null)
+  const [width, setWidth] = useState(0)
+  useEffect(() => {
+    const el = box.current
+    if (!el) return
+    const ro = new ResizeObserver(([e]) => setWidth(Math.round(e.contentRect.width)))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  const room = width || 1200
+  const px = pixelSize(room)
+  const lines: string[] = []
+  // the pixel font has "-" but no long dash or guillemets
+  for (const word of text.replace(/[—–]/g, "-").replace(/[«»]/g, "").split(" ")) {
+    const last = lines[lines.length - 1]
+    if (last !== undefined && layoutPixels(last + " " + word).width * px <= room) lines[lines.length - 1] = last + " " + word
+    else lines.push(word)
+  }
+  let pos = 0
   return (
-    <El className={"sh-wd " + className}>
-      {words.map((w, i) => (
-        <Fragment key={i}>
-          <span className="sh-w" style={vars({ "--rd": wordDelay(i, start) + "ms" })}>
-            {w}
-          </span>
-          {i < words.length - 1 ? " " : null}
-        </Fragment>
-      ))}
+    <El className={"sh-wd sh-pxh " + className}>
+      <span className="sh-sr">{text}</span>
+      <span ref={box} className="sh-pxlines" aria-hidden="true">
+        {lines.map((line, li) => {
+          const lay = layoutPixels(line)
+          const first = pos
+          pos += lay.width
+          return (
+            <svg key={li} className="sh-pxline" viewBox={"0 0 " + lay.width + " 8"} width={lay.width * px} height={8 * px}>
+              {lay.glyphs.flatMap((g, gi) =>
+                g.cells.map(([x, y], i) => (
+                  <rect
+                    key={gi + "-" + i}
+                    x={x + 0.07}
+                    y={y + 0.07}
+                    width={0.86}
+                    height={0.86}
+                    rx={0.18}
+                    style={vars({ "--rd": wordDelay(0, start) + (first + x) * 9 + "ms" })}
+                  />
+                )),
+              )}
+            </svg>
+          )
+        })}
+      </span>
     </El>
   )
 }
@@ -419,6 +466,8 @@ export interface SheenBoardLandingProps {
 const NAV = [
   ["Главная", "sh-top"],
   ["Звонок", "sh-call"],
+  ["Голос", "sh-voice"],
+  ["Тренажёр", "sh-train"],
   ["Возможности", "sh-features"],
   ["Вопросы", "sh-faq"],
   ["Контакты", "sh-contact"],
@@ -530,7 +579,18 @@ export default function SheenBoardLanding({ height = "100svh", className = "" }:
   return (
     <div ref={rootRef} className={"sh-root " + className} style={{ height, width: "100%" }}>
       <style>{CSS}</style>
-      <div className="sh-scroll" ref={scrollRef}>
+      <SiteSky scroller={scrollRef} />
+      <div
+        className="sh-scroll"
+        ref={scrollRef}
+        onPointerMove={(e) => {
+          const card = (e.target as HTMLElement).closest?.(GLASS) as HTMLElement | null
+          if (!card) return
+          const r = card.getBoundingClientRect()
+          card.style.setProperty("--mx", e.clientX - r.left + "px")
+          card.style.setProperty("--my", e.clientY - r.top + "px")
+        }}
+      >
         <header className="sh-nav">
           <div className="sh-nav-in">
             <a href="#sh-top" className="sh-brand" onClick={go("sh-top")} aria-label="Qorgan, наверх">
@@ -589,6 +649,68 @@ export default function SheenBoardLanding({ height = "100svh", className = "" }:
                   onCheck={(text) => checkStory(text, true)}
                   demoHref={DEMO}
                 />
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* the spoken safety check: Claude asks, the rules decide */}
+        <section className="sh-band sh-call sh-voice" id="sh-voice">
+          <div className="sh-wi">
+            <div className="sh-g sh-center">
+              <Words text="Спросить вслух — быстрее, чем вернуть деньги." start={VIEW_DELAY} className="sh-h2" />
+              <p className="sh-rv sh-sub sh-sub-c sh-call-sub" style={rv(VIEW_DELAY, 54)}>
+                Перевод на паузе. Qorgan спрашивает голосом, зачем клиент переводит деньги, и задаёт один-два уточняющих вопроса. Нажмите на микрофон и ответьте сами — или сыграйте разговор Сауле.
+              </p>
+            </div>
+            <div className="sh-g">
+              <div className="sh-rv" style={rv(VIEW_DELAY + ITEM_STEP, 50)}>
+                <VoiceAssistant onTurn={assistantTurn} loadOpening={openingSpeech} amount="850 000 ₸" recipient="Новый получатель · Kaspi Gold •••• 4471" />
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* the training call: the visitor is the one being called */}
+        <section className="sh-band sh-call" id="sh-train">
+          <div className="sh-wi">
+            <div className="sh-g sh-center">
+              <Words text="А теперь позвонят вам." start={VIEW_DELAY} className="sh-h2" />
+              <p className="sh-rv sh-sub sh-sub-c sh-call-sub" style={rv(VIEW_DELAY, 54)}>
+                Телефон зазвонит по-настоящему. «Мошенника» играет Claude: отвечает на ваши слова и давит всё сильнее. Продержитесь — или положите трубку.
+              </p>
+            </div>
+            <div className="sh-g">
+              <div className="sh-rv" style={rv(VIEW_DELAY + ITEM_STEP, 50)}>
+                <ScamTrainer loadOpening={trainerOpening} onTurn={trainerTurn} />
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* the drop account, seen by behaviour */}
+        <section className="sh-band sh-call" id="sh-radar">
+          <div className="sh-wi">
+            <div className="sh-g">
+              <div className="sh-rv" style={rv(VIEW_DELAY, 50)}>
+                <MuleRadar load={getState} />
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* what already works */}
+        <section className="sh-band sh-call" id="sh-progress">
+          <div className="sh-wi">
+            <div className="sh-g sh-center">
+              <Words text="Это уже работает." start={VIEW_DELAY} className="sh-h2" />
+              <p className="sh-rv sh-sub sh-sub-c sh-call-sub" style={rv(VIEW_DELAY, 54)}>
+                Не макет и не слайды: всё, что выше на этой странице, запускается одной командой и проверяется тестами.
+              </p>
+            </div>
+            <div className="sh-g">
+              <div className="sh-rv" style={rv(VIEW_DELAY + ITEM_STEP, 50)}>
+                <ProgressBoard onGo={(id) => go(id)({ preventDefault: () => undefined })} />
               </div>
             </div>
           </div>
@@ -876,6 +998,16 @@ const FONT_SANS = "d09GMgABAAAAAENAABUAAAAAs0wAAELKAAQAQgAAAAAAAAAAAAAAAAAAAAAAA
 
 const BTN_S = "linear-gradient(var(--sh-a),rgba(255,255,255,.05) var(--sh-p),#1a1a1a 75%)"
 const DISPLAY = "font-family:ShDisplay,ui-sans-serif,system-ui,sans-serif;"
+
+/** Cards that become frosted glass over the sky, with a soft light following the cursor. */
+const GLASS = [
+  ".cl-phone", ".cl-script", ".va-phone", ".va-panel", ".va-runs", ".tr-phone", ".tr-panel", ".mr-card",
+  ".pg-detect", ".pg-stats li", ".pg-built li",
+].join(",")
+const GLASS_CSS =
+  GLASS.split(",").map((c) => ".sh-root " + c).join(",") +
+  "{background:radial-gradient(420px circle at var(--mx,50%) var(--my,-60%),rgba(255,255,255,.075),transparent 70%),rgba(16,16,20,.62);" +
+  "backdrop-filter:blur(22px) saturate(140%);-webkit-backdrop-filter:blur(22px) saturate(140%)}"
 
 const CSS =
   "@font-face{font-family:ShDisplay;font-weight:600 700;font-style:normal;font-display:swap;src:url(data:font/woff2;base64," + FONT_DISPLAY + ") format('woff2')}" +
@@ -1249,4 +1381,17 @@ const CSS =
   ".sh-go .sh-nav-in,.sh-go .sh-toplight,.sh-go .sh-rays,.sh-go .sh-ray-1,.sh-go .sh-ray-2,.sh-go .sh-ray-3,.sh-go .sh-hero-in{animation:none}" +
   ".sh-live,.sh-sk,.sh-caret,.sh-ring-1{animation:none}" +
   ".sh-track,.sh-q-a,.sh-q-a p,.sh-plus,.sh-scr,.sh-scr.on,.sh-btn,.sh-seg button,.sh-links,.sh-burger i,.sh-col{transition:none}" +
-  "}"
+  "}" +
+  GLASS_CSS +
+  ".sh-sky{position:absolute;inset:0;width:100%;height:100%;z-index:0;display:block;pointer-events:none;background:radial-gradient(60% 50% at 50% 40%,#17181d,#050506 70%)}" +
+  ".sh-root>.sh-scroll{z-index:1}" +
+  ".sh-root .sh-band,.sh-root .sh-band-fade,.sh-root .sh-views,.sh-root .sh-faq{background:transparent}" +
+  ".sh-root .sh-pxh{margin:0;width:100%;min-width:0;align-self:stretch}" +
+  ".sh-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}" +
+  ".sh-pxlines{display:block;width:100%}" +
+  ".sh-root .sh-pxline{display:block;max-width:100%;height:auto;margin:0 0 .45em;overflow:visible}" +
+  ".sh-root .sh-center .sh-pxline,.sh-root .sh-cta-copy .sh-pxline{margin-left:auto;margin-right:auto}" +
+  ".sh-pxline rect{fill:#e9eaee;opacity:0;transform:translateY(.6px);transition:opacity .5s var(--sh-ei),transform .5s var(--sh-ei),fill .25s ease;transition-delay:var(--rd,0ms)}" +
+  ".sh-in .sh-pxline rect{opacity:1;transform:none}" +
+  ".sh-pxline rect:hover{fill:#a9dcff;transition-delay:0ms}" +
+  "@media (prefers-reduced-motion:reduce){.sh-pxline rect{opacity:1;transform:none;transition:none}}"

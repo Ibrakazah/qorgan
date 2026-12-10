@@ -218,3 +218,66 @@ export const getState = () => api<DemoState>("/api/demo/state", TOKEN.analyst);
 /** The composer on the home page: which scam script a told story looks like. Nothing is stored. */
 export const checkStory = (text: string, onCall: boolean) =>
   api<StoryCheck>("/api/scripts/check", TOKEN.client("saule"), { method: "POST", body: { text, on_call: onCall } });
+
+export type Technique = "authority" | "fear" | "urgency" | "safe_account" | "on_line" | "isolation" | "dictation";
+
+export interface DialogTurn {
+  role: "qorgan" | "client";
+  text: string;
+}
+
+export interface SpeechClip {
+  url: string;
+  words: { at: number; text: string }[];
+  voice: string;
+}
+
+export interface AssistantReply {
+  reply: string;
+  stage: "ask" | "hold" | "clear";
+  risk: number;
+  script: string;
+  title: string;
+  techniques: Technique[];
+  evidence: string[];
+  analyst_note: string;
+  advice: string;
+  ai_mode: "llm" | "cache" | "mock" | "fallback";
+  model: string;
+  latency_ms: number;
+  speech: SpeechClip | null;
+}
+
+/** The spoken safety check on the home page: Qorgan's next line, the risk and the decision. Nothing is stored. */
+export const assistantTurn = (turns: DialogTurn[], lang: "ru" | "kk") =>
+  api<AssistantReply>("/api/assistant/turn", TOKEN.client("saule"), { method: "POST", body: { turns, lang } });
+
+/** Neural voice of Qorgan's first question (null: the server has no voice, the browser speaks). */
+export const openingSpeech = (lang: "ru" | "kk") => api<SpeechClip | null>(`/api/tts/opening?lang=${lang}`, TOKEN.client("saule"));
+
+export interface TrainerTurn {
+  role: "caller" | "client";
+  text: string;
+}
+
+export interface TrainerOpening {
+  line: string;
+  techniques: Technique[];
+  speech: SpeechClip | null;
+}
+
+export interface TrainerReply {
+  reply: string;
+  techniques: Technique[];
+  state: "continue" | "resisted" | "fell";
+  coach: string;
+  ai_mode: "llm" | "cache" | "mock" | "fallback";
+  model: string;
+  latency_ms: number;
+  speech: SpeechClip | null;
+}
+
+/** The training call on the home page: the first line, then one exchange at a time. Nothing is stored. */
+export const trainerOpening = (lang: "ru" | "kk") => api<TrainerOpening>(`/api/trainer/opening?lang=${lang}`, TOKEN.client("saule"));
+export const trainerTurn = (turns: TrainerTurn[], lang: "ru" | "kk") =>
+  api<TrainerReply>("/api/trainer/turn", TOKEN.client("saule"), { method: "POST", body: { turns, lang } });
