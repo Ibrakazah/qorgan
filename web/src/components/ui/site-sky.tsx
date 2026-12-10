@@ -52,7 +52,7 @@ void main(){
   gl_FragColor = vec4(col, 1.0);
 }`;
 
-export default function SiteSky({ scroller }: { scroller: React.RefObject<HTMLElement | null> }) {
+export default function SiteSky({ scroller, className = "sh-sky" }: { scroller: React.RefObject<HTMLElement | null>; className?: string }) {
   const ref = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -153,5 +153,5 @@ export default function SiteSky({ scroller }: { scroller: React.RefObject<HTMLEl
     };
   }, [scroller]);
 
-  return <canvas ref={ref} className="sh-sky" aria-hidden="true" />;
+  return <canvas ref={ref} className={className} aria-hidden="true" />;
 }

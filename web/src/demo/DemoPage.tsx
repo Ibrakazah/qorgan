@@ -15,17 +15,24 @@ import {
   getState,
 } from "../lib/api";
 import { type StreamState, useEvents } from "../lib/useEvents";
+import SiteSky from "../components/ui/site-sky";
 import { CaseDetail, EventLog, Kpis, Queue } from "./Console";
 import { Finale, type Focus, ShowBar, type ShowFinale, type ShowStep } from "./Director";
 import { ClientPhone, PhoneFrame, TrustedPhone } from "./Phones";
 
 const LOG_SIZE = 14;
 
-function StreamDot({ label, state }: { label: string; state: StreamState }) {
-  const color = state === "live" ? "bg-ok" : state === "connecting" ? "bg-warn" : "bg-danger";
+/** One dot for the three live streams: green when all of them are connected. */
+function LiveDot({ states }: { states: StreamState[] }) {
+  const all = states.every((x) => x === "live");
+  const down = states.some((x) => x === "offline");
+  const color = all ? "bg-ok" : down ? "bg-danger" : "bg-warn";
+  const label = all ? "в эфире" : down ? "нет связи" : "подключаемся";
   return (
-    <span className="chip flex items-center gap-1.5 text-muted" title={`Поток событий: ${state}`}>
-      <span className={`h-1.5 w-1.5 rounded-full ${color}`} aria-hidden="true" />
+    <span className="flex min-h-10 items-center gap-2 px-2 text-xs text-muted" title="Клиент, близкий и аналитик получают события в реальном времени">
+      <span className={`relative h-2 w-2 rounded-full ${color}`} aria-hidden="true">
+        {all ? <span className={`pulse-ring absolute inset-0 rounded-full ${color}`} /> : null}
+      </span>
       {label}
     </span>
   );
@@ -190,6 +197,7 @@ export default function DemoPage() {
     });
 
   // --- «Сыграть всё»: scenario 2 end to end through the real API, with captions for the stage -------------
+  const docRef = useRef<HTMLElement | null>(typeof document !== "undefined" ? document.documentElement : null);
   const live = useRef({ transfer, alerts, cases });
   live.current = { transfer, alerts, cases };
   const showGen = useRef(0);
@@ -359,72 +367,64 @@ export default function DemoPage() {
   const selectedCase = cases.find((c) => c.id === selected) ?? null;
 
   return (
-    <div className="min-h-svh">
-      <header className="z-40 border-b border-line bg-bg/80 backdrop-blur-xl md:sticky md:top-0">
-        <div className="mx-auto flex max-w-[1680px] flex-wrap items-center gap-3 px-4 py-3 sm:px-6">
-          <a href="#/" className="btn btn-ghost btn-sm" aria-label="Вернуться на сайт">
+    <div className="demo-theme min-h-svh">
+      <SiteSky scroller={docRef} className="demo-sky" />
+      <header className="z-40 border-b border-line bg-bg/70 backdrop-blur-xl md:sticky md:top-0">
+        <div className="mx-auto flex max-w-[1680px] flex-wrap items-center gap-2 px-4 py-3 sm:gap-3 sm:px-6">
+          <a href="#/" className="btn btn-ghost btn-sm min-w-10 px-0" aria-label="Вернуться на сайт">
             <ArrowLeft size={16} aria-hidden="true" />
           </a>
-          <div className="flex items-center gap-2 font-extrabold">
-            <Logo size={24} /> Qorgan <span className="font-mono text-xs font-normal text-muted">live demo</span>
+          <div className="flex items-center gap-2 text-lg font-extrabold tracking-tight">
+            <Logo size={22} /> Qorgan
+            <span className="hidden text-sm font-normal text-muted sm:inline">· живое демо</span>
           </div>
-          {state && (
-            <span
-              className={`chip ${state.ai_mode === "llm" ? "border-ok/30 text-ok" : "border-accent/30 text-accent-ink"}`}
-              title={state.ai_mode === "llm" ? "Ответы анализирует языковая модель" : "Без ключа LLM: офлайн-классификатор, без интернета"}
+          <LiveDot states={[clientStream, trustedStream, analystStream]} />
+          <div className="ml-auto flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <label className="sr-only" htmlFor="demo-scenario">
+              Сценарий
+            </label>
+            <select
+              id="demo-scenario"
+              className="field min-h-10 flex-1 py-0 text-sm sm:w-80 sm:flex-none"
+              value={scenarioId ?? ""}
+              disabled={!state || Boolean(show)}
+              onChange={(e) => state && pick(state, e.target.value)}
             >
-              ИИ: {state.ai_mode === "llm" ? "LLM" : "офлайн-классификатор"}
-            </span>
-          )}
-          <div className="ml-auto flex flex-wrap items-center gap-1.5">
+              {state?.scenarios.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.title}
+                </option>
+              ))}
+            </select>
             <button type="button" className="btn btn-primary btn-sm min-h-10" onClick={() => void playAll()} disabled={!state || Boolean(show)}>
               <Play size={16} aria-hidden="true" /> Сыграть всё
             </button>
-            <StreamDot label="клиент" state={clientStream} />
-            <StreamDot label="близкий" state={trustedStream} />
-            <StreamDot label="аналитик" state={analystStream} />
-            <button type="button" className="btn btn-ghost btn-sm" onClick={resetDemo}>
-              <RotateCcw size={16} aria-hidden="true" /> Сбросить
+            <button type="button" className="btn btn-ghost btn-sm min-h-10 min-w-10 px-0" onClick={resetDemo} aria-label="Сбросить демо" title="Сбросить демо">
+              <RotateCcw size={16} aria-hidden="true" />
             </button>
           </div>
         </div>
-        <div className="mx-auto max-w-[1680px] px-4 pb-3 sm:px-6">
-          <div className="flex gap-1.5 overflow-x-auto pb-1" role="tablist" aria-label="Сценарии демо">
-            {state?.scenarios.map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                role="tab"
-                aria-selected={s.id === scenarioId}
-                onClick={() => state && pick(state, s.id)}
-                className={`min-h-10 shrink-0 rounded-full border px-3.5 text-sm transition-colors ${
-                  s.id === scenarioId ? "border-accent bg-accent/15 text-ink" : "border-line text-muted hover:border-line-strong hover:text-ink"
-                }`}
-              >
-                {s.title}
-              </button>
-            ))}
+        {scenario && (
+          <div className="mx-auto flex max-w-[1680px] flex-wrap items-center gap-x-4 gap-y-2 px-4 pb-3 sm:px-6">
+            <p className="basis-full text-sm text-muted sm:basis-0 sm:flex-1">{scenario.story}</p>
+            {state && (
+              <span className="text-xs text-faint" title={state.ai_mode === "llm" ? "Ответы анализирует языковая модель" : "Без ключа LLM: офлайн-классификатор, без интернета"}>
+                ИИ: {state.ai_mode === "llm" ? "Claude" : "офлайн-классификатор"}
+              </span>
+            )}
+            <button type="button" className="flex min-h-10 items-center gap-1.5 text-xs text-muted hover:text-ink" aria-expanded={showSignals} onClick={() => setShowSignals((v) => !v)}>
+              <SlidersHorizontal size={14} aria-hidden="true" /> Сигналы телефона
+            </button>
           </div>
-          {scenario && (
-            <div className="mt-2 flex flex-wrap items-start gap-3">
-              <p className="max-w-4xl flex-1 text-sm text-muted">{scenario.story}</p>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                aria-expanded={showSignals}
-                onClick={() => setShowSignals((v) => !v)}
-              >
-                <SlidersHorizontal size={16} aria-hidden="true" /> Сигналы телефона
-              </button>
-            </div>
-          )}
+        )}
+        <div className="mx-auto max-w-[1680px] px-4 sm:px-6">
           <AnimatePresence>
             {showSignals && session && (
               <motion.div
                 initial={{ opacity: 0, y: -6 }}
                 animate={{ opacity: 1, y: 0, transition: { duration: 0.2 } }}
                 exit={{ opacity: 0, y: -6, transition: { duration: 0.12 } }}
-                className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-6"
+                className="grid gap-2 pb-3 sm:grid-cols-2 lg:grid-cols-6"
               >
                 <Toggle label="Идёт звонок" checked={session.on_call} onChange={(v) => setSession({ ...session, on_call: v })} />
                 <Toggle
