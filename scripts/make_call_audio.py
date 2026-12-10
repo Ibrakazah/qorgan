@@ -1,6 +1,7 @@
 """Builds the scam-call recording for the «Звонок» section of the site (macOS only: uses `say` and `afconvert`).
 
-Every line is spoken by a system voice (Milena — the caller, Russian; Aru — Saule, Kazakh), band-passed to the
+Every line is spoken by a Microsoft neural voice through edge-tts (Dmitry — the caller, Russian; Aigul — Saule,
+Kazakh; free, no key, needs internet), band-passed to the
 300–3400 Hz telephone channel with a little line noise, and joined with pauses. Writes:
   web/src/assets/call/scam-call.m4a — the audio
   web/src/assets/call/call-data.ts  — line timings, marked phrases and a loudness envelope for the waveform
@@ -11,9 +12,11 @@ Run: .venv/bin/python scripts/make_call_audio.py
 
 from __future__ import annotations
 
+import asyncio
 import json
 import subprocess
 import tempfile
+import time
 import wave
 from pathlib import Path
 
@@ -66,18 +69,44 @@ LINES: list[dict[str, object]] = [
     },
 ]
 
-VOICE = {"caller": ("Milena", 178), "saule": ("Aru", 158)}
+VOICE = {"caller": ("ru-RU-DmitryNeural", "+6%"), "saule": ("kk-KZ-AigulNeural", "-6%")}
 GAP = {"caller": 0.42, "saule": 0.6}  # silence before a line of this speaker
 
 
-def speak(text: str, who: str, tmp: Path) -> np.ndarray:
-    voice, rate = VOICE[who]
+SOURCE = ROOT / "scripts" / "voice_src" / "call"  # recorded lines (ElevenLabs): 01.mp3 … 07.mp3
+
+
+def speak(text: str, who: str, tmp: Path, index: int) -> np.ndarray:
+    """A recorded line from `SOURCE` when there is one, else a neural voice through edge-tts."""
     path = tmp / "line.wav"
-    fmt = ["--file-format=WAVE", f"--data-format=LEI16@{RATE}"]
-    subprocess.run(["say", "-v", voice, "-r", str(rate), *fmt, "-o", str(path), text], check=True)
+    recorded = SOURCE / f"{index + 1:02d}.mp3"
+    if recorded.exists() and recorded.stat().st_size > 1000:
+        _decode(recorded, path)
+        return _read(path)
+    import edge_tts
+
+    voice, rate = VOICE[who]
+    mp3 = tmp / "line.mp3"
+    for attempt in range(12):  # the free service drops connections now and then
+        try:
+            asyncio.run(edge_tts.Communicate(text, voice, rate=rate).save(str(mp3)))
+            break
+        except (edge_tts.exceptions.EdgeTTSException, TimeoutError, OSError):
+            if attempt == 11:
+                raise
+            time.sleep(2 + attempt * 2)
+    _decode(mp3, path)
+    return _read(path)
+
+
+def _decode(src: Path, wav: Path) -> None:
+    subprocess.run(["afconvert", "-f", "WAVE", "-d", f"LEI16@{RATE}", "-c", "1", str(src), str(wav)], check=True)
+
+
+def _read(path: Path) -> np.ndarray:
     with wave.open(str(path)) as w:
         pcm = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768
-    # trim the silence `say` leaves around the speech
+    # trim the silence around the speech
     loud = np.flatnonzero(np.abs(pcm) > 0.01)
     return pcm[max(0, loud[0] - 400) : loud[-1] + 800] if loud.size else pcm
 
@@ -105,7 +134,7 @@ def main() -> None:
                 gap = np.zeros(int(GAP[who] * RATE), np.float32)
                 chunks.append(gap)
                 t += gap.size / RATE
-            pcm = speak(str(line["text"]), who, tmp)
+            pcm = speak(str(line["text"]), who, tmp, i)
             chunks.append(pcm)
             lines.append({**line, "start": round(t, 3), "end": round(t + pcm.size / RATE, 3)})
             t += pcm.size / RATE
