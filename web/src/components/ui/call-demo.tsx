@@ -256,6 +256,7 @@ export default function CallDemo({ data, audioSrc, retold, amount, onCheck, demo
       ctx.fillStyle = saule ? "#8fb4ff" : "#ececec";
       const gap = 3 * dpr;
       const bw = (w - gap * (n - 1)) / n;
+      if (bw <= 0) return; // hidden or not measured yet: nothing to draw
       const tt = now / 1000;
       for (let i = 0; i < n; i++) {
         const c = (i - (n - 1) / 2) / (n * 0.3);
@@ -268,7 +269,7 @@ export default function CallDemo({ data, audioSrc, retold, amount, onCheck, demo
         const y = (h - bh) / 2;
         ctx.globalAlpha = 0.35 + 0.65 * Math.min(1, bars[i] * 2.4);
         ctx.beginPath();
-        if (typeof ctx.roundRect === "function") ctx.roundRect(x, y, bw, bh, Math.min(bw, bh) / 2);
+        if (typeof ctx.roundRect === "function") ctx.roundRect(x, y, bw, bh, Math.max(0, Math.min(bw, bh) / 2));
         else ctx.rect(x, y, bw, bh);
         ctx.fill();
       }

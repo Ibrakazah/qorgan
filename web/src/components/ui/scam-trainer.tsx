@@ -281,6 +281,7 @@ export default function ScamTrainer({ loadOpening, onTurn }: ScamTrainerProps) {
       ctx.fillStyle = p === "listening" ? "#f2f2f2" : "#ff8fa8";
       const gap = 3 * dpr;
       const bw = (w - gap * (n - 1)) / n;
+      if (bw <= 0) return; // hidden or not measured yet: nothing to draw
       const t = now / 1000;
       for (let i = 0; i < n; i++) {
         const c = (i - (n - 1) / 2) / (n * 0.3);
@@ -290,7 +291,7 @@ export default function ScamTrainer({ loadOpening, onTurn }: ScamTrainerProps) {
         const bh = Math.max(2 * dpr, bars[i] * h * 0.94);
         ctx.globalAlpha = 0.35 + 0.65 * Math.min(1, bars[i] * 2.4);
         ctx.beginPath();
-        if (typeof ctx.roundRect === "function") ctx.roundRect(i * (bw + gap), (h - bh) / 2, bw, bh, Math.min(bw, bh) / 2);
+        if (typeof ctx.roundRect === "function") ctx.roundRect(i * (bw + gap), (h - bh) / 2, bw, bh, Math.max(0, Math.min(bw, bh) / 2));
         else ctx.rect(i * (bw + gap), (h - bh) / 2, bw, bh);
         ctx.fill();
       }

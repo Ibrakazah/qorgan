@@ -678,6 +678,7 @@ export default function VoiceAssistant({ onTurn, loadOpening, amount, recipient 
         p === "listening" ? "#f2f2f2" : p === "speaking" ? "#a9dcff" : p === "done" && stage === "hold" ? "#ff6f91" : p === "done" && stage === "clear" ? "#7ad9a4" : "#8a8a8a";
       const gap = 3 * dpr;
       const bw = (w - gap * (n - 1)) / n;
+      if (bw <= 0) return; // hidden or not measured yet: nothing to draw
       for (let i = 0; i < n; i++) {
         let target: number;
         if (p === "thinking") target = reduced ? 0.12 : 0.06 + 0.22 * Math.max(0, Math.sin(i * 0.32 - tt * 5.5)) ** 3;
@@ -692,7 +693,7 @@ export default function VoiceAssistant({ onTurn, loadOpening, amount, recipient 
         const x = i * (bw + gap);
         ctx.globalAlpha = 0.35 + 0.65 * Math.min(1, bars[i] * 2.4);
         ctx.beginPath();
-        if (typeof ctx.roundRect === "function") ctx.roundRect(x, (h - bh) / 2, bw, bh, Math.min(bw, bh) / 2);
+        if (typeof ctx.roundRect === "function") ctx.roundRect(x, (h - bh) / 2, bw, bh, Math.max(0, Math.min(bw, bh) / 2));
         else ctx.rect(x, (h - bh) / 2, bw, bh);
         ctx.fill();
       }
