@@ -507,8 +507,8 @@ export default function DemoPage() {
 
         <section data-panel="analyst" aria-label="Консоль аналитика" className="demo-panel flex min-w-0 flex-col md:col-span-2 2xl:col-span-1">
           <div className="mb-3 flex items-baseline justify-between px-1">
-            <h2 className="text-sm font-bold">Консоль аналитика антифрода</h2>
-            <span className="text-xs text-muted">обновляется по событиям, без опроса</span>
+            <h2 className="text-sm font-bold">Аналитик банка</h2>
+            <span className="text-xs text-muted">видит только задержанные переводы</span>
           </div>
           <div className="glass @container flex flex-1 flex-col gap-4 p-4">
             <Kpis metrics={metrics} />
@@ -517,10 +517,10 @@ export default function DemoPage() {
                 <div className="max-h-[440px] overflow-y-auto pr-1 @3xl:max-h-[520px]">
                   <Queue cases={cases} selected={selected} onSelect={setSelected} />
                 </div>
-                <div className="rounded-2xl border border-line p-3">
-                  <h3 className="mb-2 font-mono text-xs tracking-widest text-muted uppercase">Поток событий · SSE</h3>
+                <details className="group rounded-2xl bg-white/[0.03] px-3 py-2">
+                  <summary className="min-h-11 cursor-pointer list-none py-2.5 text-xs text-muted group-open:text-ink">Технический журнал событий</summary>
                   <EventLog events={log} />
-                </div>
+                </details>
               </div>
               <div className="min-w-0">
                 <CaseDetail

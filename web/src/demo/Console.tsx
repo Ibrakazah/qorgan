@@ -32,21 +32,19 @@ export function Kpis({ metrics }: { metrics: Metrics | null }) {
     ? [
         [money(metrics.prevented_amount), "предотвращено", "text-ok"],
         [String(metrics.open_cases), "ждут решения", metrics.open_cases ? "text-warn" : ""],
-        [String(metrics.overdue_cases), "просрочен SLA", metrics.overdue_cases ? "text-danger" : ""],
-        [`${(metrics.friction_rate * 100).toFixed(1).replace(".", ",")}%`, `с вмешательством из ${metrics.transfers_total}`, ""],
-        [String(metrics.false_positives), "ложных срабатываний", ""],
+        [`${(metrics.friction_rate * 100).toFixed(1).replace(".", ",")}%`, `переводов с проверкой из ${metrics.transfers_total}`, ""],
       ]
     : [];
   return (
-    <div className="grid grid-cols-2 gap-2 @lg:grid-cols-3 @3xl:grid-cols-5">
+    <div className="grid grid-cols-3 gap-2">
       {metrics
         ? items.map(([v, l, c]) => (
-            <div key={l} className="rounded-xl border border-line bg-white/[0.03] px-3 py-2.5">
-              <div className={`font-mono text-lg font-bold ${c}`}>{v}</div>
-              <div className="text-[11px] leading-tight text-muted">{l}</div>
+            <div key={l} className="rounded-2xl bg-white/[0.03] px-4 py-3">
+              <div className={`font-mono text-xl font-bold @3xl:text-2xl ${c}`}>{v}</div>
+              <div className="mt-0.5 text-xs leading-tight text-muted">{l}</div>
             </div>
           ))
-        : Array.from({ length: 5 }, (_, i) => <div key={i} className="h-16 animate-pulse rounded-xl bg-white/5" />)}
+        : Array.from({ length: 3 }, (_, i) => <div key={i} className="h-16 animate-pulse rounded-xl bg-white/5" />)}
     </div>
   );
 }
@@ -89,14 +87,7 @@ export function Queue({ cases, selected, onSelect }: { cases: Case[]; selected: 
                 <span className="text-faint">
                   риск {c.assessment.score} · {clock(c.created_at)}
                 </span>
-                {c.status === "held" && (
-                  <span className="flex items-center gap-2">
-                    {c.sla_due_at && <Sla due={c.sla_due_at} />}
-                    <span className="rounded-md bg-danger-bg px-1.5 font-mono font-bold text-danger" title="Приоритет">
-                      P{c.priority}
-                    </span>
-                  </span>
-                )}
+                {c.status === "held" && c.sla_due_at && <Sla due={c.sla_due_at} />}
               </div>
             </button>
           </motion.li>
@@ -126,6 +117,7 @@ export function CaseDetail({
   stoplisted: boolean;
   decide: (decision: "reject" | "release" | "false_positive") => void;
 }) {
+  const [allReasons, setAllReasons] = useState(false);
   if (!c) return <div className="grid h-full place-items-center py-16 text-sm text-muted">Выберите кейс в очереди.</div>;
   const a = c.assessment;
   const ch = c.check;
@@ -138,22 +130,39 @@ export function CaseDetail({
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-2xl font-bold">{money(c.amount)}</span>
             <Pill tone={STATUS_TONE[c.status]}>{STATUS[c.status]}</Pill>
-            {c.status === "held" && <Pill tone="danger">приоритет {c.priority}</Pill>}
           </div>
           <p className="mt-1 text-sm text-muted">
-            {c.client_name} → {c.recipient_name} ({c.recipient_bank}) · <span className="font-mono">{c.id}</span>
+            {c.client_name} → {c.recipient_name} · «{c.purpose || "—"}»
           </p>
-          <p className="text-sm text-muted">Назначение: «{c.purpose || "—"}»</p>
-          {c.status === "held" && c.priority_reasons.length > 0 && (
-            <p className="mt-1 text-xs text-faint">Приоритет: {c.priority_reasons.join(" · ")}</p>
-          )}
         </div>
       </div>
 
-      <section className="rounded-2xl border border-line p-4">
-        <h3 className="mb-3 font-mono text-xs tracking-widest text-muted uppercase">Почему {a.score}/100</h3>
-        <ul className="space-y-2">
-          {a.reasons.map((r) => (
+      {c.status === "held" ? (
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="btn btn-danger" onClick={() => decide("reject")}>
+            <Ban size={16} aria-hidden="true" /> Отклонить
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={() => decide("release")}>
+            <CircleCheck size={16} aria-hidden="true" /> Выпустить
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={() => decide("false_positive")}>
+            <Flag size={16} aria-hidden="true" /> Ложное срабатывание
+          </button>
+        </div>
+      ) : (
+        c.analyst && (
+          <p className="text-sm text-muted">
+            Решение аналитика:{" "}
+            {{ reject: "отклонён", release: "выпущен", false_positive: "ложное срабатывание" }[c.analyst.decision]} в{" "}
+            {clock(c.analyst.at)}
+          </p>
+        )
+      )}
+
+      <section className="rounded-2xl bg-white/[0.03] p-4">
+        <h3 className="mb-3 text-sm font-semibold">Почему риск {a.score}</h3>
+        <ul className="space-y-2.5">
+          {(allReasons ? a.reasons : a.reasons.slice(0, 3)).map((r) => (
             <li key={r.code} className="text-sm">
               <div className="flex justify-between gap-3">
                 <span>
@@ -166,7 +175,7 @@ export function CaseDetail({
               </div>
               <div className="mt-1 h-1 overflow-hidden rounded-full bg-white/5">
                 <motion.div
-                  className={`h-full rounded-full ${r.points < 0 ? "bg-ok" : "bg-gradient-to-r from-accent to-accent-3"}`}
+                  className={`h-full rounded-full ${r.points < 0 ? "bg-ok" : "bg-accent"}`}
                   initial={{ scaleX: 0 }}
                   animate={{ scaleX: Math.abs(r.points) / maxPts }}
                   style={{ originX: 0 }}
@@ -175,11 +184,16 @@ export function CaseDetail({
             </li>
           ))}
         </ul>
+        {a.reasons.length > 3 && (
+          <button type="button" className="mt-3 min-h-11 text-sm text-accent hover:underline" onClick={() => setAllReasons((v) => !v)}>
+            {allReasons ? "Свернуть" : `Ещё ${a.reasons.length - 3} причин`}
+          </button>
+        )}
       </section>
 
       <div className="grid gap-4 @4xl:grid-cols-2">
-        <section className="rounded-2xl border border-line p-4">
-          <h3 className="mb-3 font-mono text-xs tracking-widest text-muted uppercase">Ответ клиента и ИИ</h3>
+        <section className="rounded-2xl bg-white/[0.03] p-4">
+          <h3 className="mb-3 text-sm font-semibold">Что ответил клиент</h3>
           {ch ? (
             <div className="space-y-2 text-sm">
               <blockquote className="rounded-xl border-l-2 border-accent bg-white/[0.03] px-3 py-2 italic">{ch.answer}</blockquote>
@@ -195,8 +209,8 @@ export function CaseDetail({
             <p className="text-sm text-muted">Проверочный диалог не проводился.</p>
           )}
         </section>
-        <section className="rounded-2xl border border-line p-4">
-          <h3 className="mb-3 font-mono text-xs tracking-widest text-muted uppercase">Получатель</h3>
+        <section className="rounded-2xl bg-white/[0.03] p-4">
+          <h3 className="mb-3 text-sm font-semibold">Получатель</h3>
           {recipient && (
             <div>
               {recipient.account_age_days === null ? (
@@ -240,9 +254,9 @@ export function CaseDetail({
         </section>
       </div>
 
-      <section className="rounded-2xl border border-line p-4">
-        <h3 className="mb-3 font-mono text-xs tracking-widest text-muted uppercase">Хронология</h3>
-        <ol className="space-y-1.5 text-sm">
+      <details className="group rounded-2xl bg-white/[0.03] px-4 py-3">
+        <summary className="min-h-11 cursor-pointer list-none py-2.5 text-sm font-semibold text-muted group-open:text-ink">Хронология · {c.timeline.length}</summary>
+        <ol className="space-y-1.5 pb-2 text-sm">
           {c.timeline.map((e, i) => (
             <li key={i} className="grid grid-cols-[44px_96px_1fr] gap-2">
               <span className="font-mono text-xs text-faint">{clock(e.at)}</span>
@@ -251,29 +265,7 @@ export function CaseDetail({
             </li>
           ))}
         </ol>
-      </section>
-
-      {c.status === "held" ? (
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className="btn btn-danger" onClick={() => decide("reject")}>
-            <Ban size={16} aria-hidden="true" /> Отклонить и заблокировать получателя
-          </button>
-          <button type="button" className="btn btn-ghost" onClick={() => decide("release")}>
-            <CircleCheck size={16} aria-hidden="true" /> Выпустить
-          </button>
-          <button type="button" className="btn btn-ghost" onClick={() => decide("false_positive")}>
-            <Flag size={16} aria-hidden="true" /> Ложное срабатывание
-          </button>
-        </div>
-      ) : (
-        c.analyst && (
-          <p className="text-sm text-muted">
-            Решение аналитика:{" "}
-            {{ reject: "отклонён", release: "выпущен", false_positive: "ложное срабатывание" }[c.analyst.decision]} в{" "}
-            {clock(c.analyst.at)}
-          </p>
-        )
-      )}
+      </details>
     </motion.div>
   );
 }
