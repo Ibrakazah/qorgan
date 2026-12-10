@@ -9,7 +9,7 @@ DATASET ?= evals/datasets/scam_script_test.jsonl
 ARGS    ?=
 
 .DEFAULT_GOAL := help
-.PHONY: help install demo record deck dev test lint typecheck check eval smoke docker clean
+.PHONY: help install demo web record deck dev test lint typecheck check eval smoke docker clean
 
 help: ## list targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -25,6 +25,9 @@ install: $(BIN)/python ## create .venv and install runtime + ML + dev dependenci
 
 demo: ## run Qorgan for the live demo on PORT (no auto-reload): http://localhost:8000
 	$(BIN)/python -m uvicorn app.main:app --port $(PORT)
+
+web: ## build the site (web/ → app/static/site; needs Node 20+). The build is committed: `make demo` needs no Node
+	cd web && npm ci && npm run build
 
 record: ## record the 3-min backup video + screenshots (needs `make demo` running, Playwright)
 	python3 scripts/record_demo.py --base http://localhost:$(PORT)
