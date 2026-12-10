@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Literal
 
-from fastapi import Header, HTTPException
+from fastapi import Header, HTTPException, Query
 
 Role = Literal["client", "trusted", "analyst"]
 
@@ -51,12 +51,29 @@ def _tokens() -> dict[str, Principal]:
     return out
 
 
+def _unauthorized() -> HTTPException:
+    return HTTPException(status_code=401, detail="Нужна авторизация", headers={"WWW-Authenticate": "Bearer"})
+
+
 def principal(authorization: str | None = Header(default=None)) -> Principal:
     """FastAPI dependency: `Authorization: Bearer <token>` → Principal, else 401."""
     scheme, _, token = (authorization or "").partition(" ")
     found = _tokens().get(token.strip()) if scheme.lower() == "bearer" else None
     if found is None:
-        raise HTTPException(status_code=401, detail="Нужна авторизация", headers={"WWW-Authenticate": "Bearer"})
+        raise _unauthorized()
+    return found
+
+
+def stream_principal(
+    authorization: str | None = Header(default=None), token: str | None = Query(default=None, max_length=200)
+) -> Principal:
+    """For the event stream: the browser's EventSource cannot send headers, so `?token=` is accepted too.
+    In the bank this would be a short-lived stream ticket issued by the app session, not the session token."""
+    if authorization:
+        return principal(authorization)
+    found = _tokens().get((token or "").strip())
+    if found is None:
+        raise _unauthorized()
     return found
 
 
