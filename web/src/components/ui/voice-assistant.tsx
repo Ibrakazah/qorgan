@@ -4,6 +4,7 @@
  * writes the next line, the risk and the pressure techniques it heard. Rules on the server bound the decision.
  * Two scripted runs play the whole dialogue without a microphone (a noisy hall, a browser without speech input).
  */
+import GlyphMoundVoiceInput from "./glyph-mound-voice-input";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import type { AssistantReply, DialogTurn, SpeechClip, Technique } from "../../lib/api";
 import { TECH } from "./call-demo";
@@ -37,14 +38,6 @@ const KEYS = Object.keys(LABEL) as Technique[];
 const OPENING: Record<Lang, string> = SCRIPT.opening;
 const RUNS: Record<Run, { button: string; who: string; answers: Record<Lang, string[]> }> = SCRIPT.runs;
 
-const STATUS: Record<Phase, string> = {
-  idle: "Нажмите и ответьте вслух",
-  speaking: "Говорит Qorgan · нажмите, чтобы перебить",
-  listening: "Слушаю · говорите, пауза — отправка",
-  await: "Ваша очередь: нажмите на микрофон и говорите — или напишите",
-  thinking: "Qorgan готовит ответ…",
-  done: "Разговор окончен",
-};
 
 // --- Web Speech API, which TypeScript's DOM lib does not describe (Chrome and Safari ship it prefixed)
 interface SRResult {
@@ -74,6 +67,13 @@ const recognitionCtor = (): RecognitionCtor | null => {
   const w = window as unknown as { SpeechRecognition?: RecognitionCtor; webkitSpeechRecognition?: RecognitionCtor };
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 };
+
+/** The clients' recorded answers (ElevenLabs), `<run>-<lang>-<n>.mp3`; a missing one is typed out silently. */
+const CLIENT_CLIPS: Record<string, string> = Object.fromEntries(
+  Object.entries(import.meta.glob("../../assets/voice/*.mp3", { eager: true, query: "?url", import: "default" }) as Record<string, string>).map(
+    ([path, url]) => [path.split("/").pop()!.replace(".mp3", ""), url],
+  ),
+);
 
 /** Safari runs speech recognition only from a tap and not alongside another microphone capture. */
 const SAFARI = typeof navigator !== "undefined" && /^((?!chrome|chromium|crios|fxios|edg|android).)*safari/i.test(navigator.userAgent);
@@ -166,6 +166,7 @@ export default function VoiceAssistant({ onTurn, loadOpening, amount, recipient 
   const playerCtx = useRef<AudioContext | null>(null);
   const openings = useRef<Partial<Record<Lang, Promise<SpeechClip | null>>>>({});
   const pulse = useRef(0);
+  const levelRef = useRef(0); // voice level for the glyph card
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const logRef = useRef<HTMLOListElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -379,19 +380,53 @@ export default function VoiceAssistant({ onTurn, loadOpening, amount, recipient 
     void ask(g);
   };
 
+  /** A scripted answer: the client's recorded voice plays (when there is a clip) while the words appear. */
   const typeOut = (answer: string, g: number) => {
     setPhaseBoth("listening");
     setDraft("");
+    const r = runRef.current;
+    const n = turnsRef.current.filter((t) => t.role === "client").length + 1;
+    const clip = r && voiceRef.current ? CLIENT_CLIPS[`${r}-${langRef.current}-${n}`] : undefined;
     let i = 0;
-    const step = () => {
-      if (g !== gen.current) return;
-      i = Math.min(answer.length, i + 2);
-      setDraft(answer.slice(0, i));
-      pulse.current = 0.9;
-      if (i < answer.length) later(step, 28);
-      else later(() => submit(answer, g), 380);
-    };
-    later(step, 450);
+    if (clip) {
+      // words follow the clip's clock; the answer is sent when the clip ends
+      const pl = ensurePlayer();
+      let sent = false;
+      const send = () => {
+        if (sent || g !== gen.current) return;
+        sent = true;
+        pl.el.onended = pl.el.onerror = pl.el.ontimeupdate = null;
+        setDraft(answer);
+        later(() => submit(answer, g), 300);
+      };
+      speech.current = { ...speech.current, audio: true };
+      pl.el.ontimeupdate = () => {
+        if (g !== gen.current || !pl.el.duration) return;
+        setDraft(answer.slice(0, Math.ceil((answer.length * pl.el.currentTime) / pl.el.duration)));
+        pulse.current = 0.9;
+      };
+      pl.el.onended = send;
+      pl.el.onerror = () => {
+        pl.el.onerror = null;
+        typeOutText();
+      };
+      pl.el.src = clip;
+      pl.el.play().catch(() => typeOutText());
+      later(send, 20000);
+      return;
+    }
+    function typeOutText() {
+      const step = () => {
+        if (g !== gen.current) return;
+        i = Math.min(answer.length, i + 2);
+        setDraft(answer.slice(0, i));
+        pulse.current = 0.9;
+        if (i < answer.length) later(step, 28);
+        else later(() => submit(answer, g), 380);
+      };
+      later(step, 450);
+    }
+    typeOutText();
   };
 
   /**
@@ -702,33 +737,48 @@ export default function VoiceAssistant({ onTurn, loadOpening, amount, recipient 
         } else level = speech.current.boundaries ? 0.3 + pulse.current * 0.6 : 0.45 + 0.3 * Math.abs(Math.sin(tt * 7.1) * Math.sin(tt * 2.3));
       }
       pulse.current *= 0.9;
+      levelRef.current = level;
+      if (w < 8) return; // the classic waveform is hidden: the glyph card draws the voice
 
-      const n = Math.max(18, Math.floor(w / (7 * dpr)));
+      // Glyph mound: a pile of monospace characters whose height follows the voice level
+      const cw = 6 * dpr;
+      const rh = 8.5 * dpr;
+      const n = Math.max(18, Math.floor(w / cw));
+      const rows = Math.max(4, Math.floor(h / rh));
       if (bars.length !== n) bars = new Array(n).fill(0);
       ctx.clearRect(0, 0, w, h);
       const stage = reply?.stage;
-      ctx.fillStyle =
-        p === "listening" ? "#f2f2f2" : p === "speaking" ? "#a9dcff" : p === "done" && stage === "hold" ? "#ff6f91" : p === "done" && stage === "clear" ? "#7ad9a4" : "#8a8a8a";
-      const gap = 3 * dpr;
-      const bw = (w - gap * (n - 1)) / n;
-      if (bw <= 0) return; // hidden or not measured yet: nothing to draw
+      const rgb =
+        p === "listening" ? "244,244,244" : p === "speaking" ? "169,220,255" : p === "done" && stage === "hold" ? "255,111,145" : p === "done" && stage === "clear" ? "122,217,164" : "138,138,138";
+      ctx.font = `600 ${Math.round(7.8 * dpr)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const centre = (reduced ? 0.5 : 0.5 + 0.04 * Math.sin(tt * 0.9)) * n;
+      const tick12 = Math.floor(tt * 12);
       for (let i = 0; i < n; i++) {
         let target: number;
-        if (p === "thinking") target = reduced ? 0.12 : 0.06 + 0.22 * Math.max(0, Math.sin(i * 0.32 - tt * 5.5)) ** 3;
+        if (p === "thinking") target = reduced ? 0.16 : 0.1 + 0.25 * Math.max(0, Math.sin(i * 0.32 - tt * 5.5)) ** 3;
         else {
-          const c = (i - (n - 1) / 2) / (n * 0.3);
-          const shape = 0.22 + 0.78 * Math.exp(-c * c);
-          const wobble = reduced ? 0.8 : 0.55 + 0.45 * Math.sin(tt * 7.3 + i * 1.31) * Math.cos(tt * 4.1 + i * 0.57);
-          target = level * shape * wobble;
+          const dx = Math.abs(i - centre) / (n * 0.36);
+          const tri = dx < 1 ? (1 - dx) ** 1.15 : 0;
+          const gau = Math.exp(-(((i - centre) / (n * 0.16)) ** 2));
+          const wobble = reduced ? 0.85 : 0.72 + 0.28 * Math.sin(tt * 8.3 + i * 0.21) * Math.sin(tt * 2.9 + 1);
+          target = Math.max(p === "idle" || p === "await" ? 0.05 * tri : 0, level * (0.6 * tri + 0.4 * gau) * wobble);
         }
-        bars[i] += (target - bars[i]) * (target > bars[i] ? 0.5 : 0.16);
-        const bh = Math.max(2 * dpr, bars[i] * h * 0.94);
-        const x = i * (bw + gap);
-        ctx.globalAlpha = 0.35 + 0.65 * Math.min(1, bars[i] * 2.4);
-        ctx.beginPath();
-        if (typeof ctx.roundRect === "function") ctx.roundRect(x, (h - bh) / 2, bw, bh, Math.max(0, Math.min(bw, bh) / 2));
-        else ctx.rect(x, (h - bh) / 2, bw, bh);
-        ctx.fill();
+        bars[i] += (target - bars[i]) * (target > bars[i] ? 0.45 : 0.14);
+        const hp = bars[i] * rows * 1.05;
+        const x = (i + 0.5) * cw;
+        for (let r = 0; r < rows; r++) {
+          const d = hp - r;
+          if (d <= 0) continue;
+          const lv = Math.min(1, d / 3 + 0.2);
+          const noise = reduced ? 0.7 : (Math.sin(i * 12.9898 + r * 78.233 + tick12 * 37.719) * 43758.5453) % 1;
+          const nz = Math.abs(noise);
+          if (r > 0 && nz < 0.12 * (1 - lv)) continue;
+          const tier = lv < 0.25 ? ".:-~" : lv < 0.5 ? "/|ilt1?" : lv < 0.75 ? "QZ0mwdbk" : "#%&8@BMW";
+          ctx.fillStyle = `rgba(${rgb},${(0.25 + 0.75 * lv).toFixed(2)})`;
+          ctx.fillText(tier[Math.floor(nz * tier.length) % tier.length], x, h - (r + 0.5) * rh);
+        }
       }
       ctx.globalAlpha = 1;
     };
@@ -827,6 +877,36 @@ export default function VoiceAssistant({ onTurn, loadOpening, amount, recipient 
         ) : null}
 
         <canvas ref={canvasRef} className="va-wave" aria-hidden="true" />
+        <GlyphMoundVoiceInput
+          className="va-glyph"
+          height="auto"
+          cardHeight={156}
+          maxWidth={9999}
+          buttonSize={72}
+          live={{
+            phase: phase === "listening" && !run ? "listening" : phase === "await" ? "idle" : phase === "listening" ? "speaking" : phase,
+            text: draft,
+            levelRef,
+          }}
+          onPress={onMic}
+          disabled={busy || (phase === "listening" && Boolean(run))}
+          placeholder={
+            phase === "idle"
+              ? "Нажмите на микрофон и говорите"
+              : phase === "speaking"
+                ? "Говорит Qorgan. Нажмите, чтобы ответить"
+                : phase === "await"
+                  ? "Ваша очередь: нажмите и говорите"
+                  : phase === "done"
+                    ? "Нажмите, чтобы начать заново"
+                    : phase === "listening" && run
+                      ? `${RUNS[run].who} отвечает…`
+                      : ""
+          }
+          listeningLabel="Слушаю — говорите. Пауза, и ответ уйдёт"
+          thinkingLabel="Qorgan думает"
+          labels={{ start: phase === "idle" || phase === "done" ? "Начать разговор" : "Ответить голосом", stop: "Закончить ответ", busy: "Qorgan думает" }}
+        />
 
         <div className="va-ctrl">
           <div className="va-lang" role="group" aria-label="Язык разговора">
@@ -836,36 +916,6 @@ export default function VoiceAssistant({ onTurn, loadOpening, amount, recipient 
               </button>
             ))}
           </div>
-          <button
-            type="button"
-            className={"va-mic" + (phase === "listening" && !run ? " rec" : "")}
-            onClick={onMic}
-            disabled={busy || (phase === "listening" && Boolean(run))}
-            aria-label={
-              phase === "idle" || phase === "done"
-                ? "Начать разговор"
-                : phase === "speaking"
-                  ? "Перебить и ответить"
-                  : phase === "listening"
-                    ? "Закончить ответ"
-                    : "Ответить голосом"
-            }
-          >
-            {phase === "listening" && !run ? (
-              <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
-                <rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" />
-              </svg>
-            ) : phase === "done" ? (
-              <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
-                <path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4.5h4.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            ) : (
-              <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
-                <rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor" />
-                <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-              </svg>
-            )}
-          </button>
           <button
             type="button"
             className={"va-voice" + (voiceOn ? " on" : "")}
@@ -888,12 +938,7 @@ export default function VoiceAssistant({ onTurn, loadOpening, amount, recipient 
           </button>
         </div>
         <p className={"va-status" + (error ? " err" : "")} role="status">
-          {error ??
-            (noVoice && phase === "speaking"
-              ? "Голос для этого языка не установлен — ответ на экране"
-              : phase === "listening" && run
-                ? `${RUNS[run].who} отвечает…`
-                : STATUS[phase])}
+          {error ?? (noVoice && phase === "speaking" ? "Голос для этого языка не установлен — ответ на экране" : "")}
         </p>
 
         <form className="va-form" onSubmit={onSend}>
@@ -1037,7 +1082,8 @@ const CSS = `
 .va-d-hold{background:rgba(255,111,145,.08);box-shadow:inset 0 0 0 1px rgba(255,111,145,.35)}
 .va-d-clear{background:rgba(122,217,164,.07);box-shadow:inset 0 0 0 1px rgba(122,217,164,.3)}
 
-.va-wave{display:block;width:100%;height:64px;margin-top:10px}
+.va-wave{display:none}
+.va-glyph{margin-top:12px}
 .va-ctrl{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:6px}
 .va-ctrl button{display:grid;place-items:center;color:#d8d8d8;transition:transform .2s cubic-bezier(.22,1,.36,1),background-color .2s ease,color .2s ease}
 .va-ctrl button:active:not(:disabled){transform:scale(.94)}
@@ -1045,7 +1091,7 @@ const CSS = `
 .va-lang{display:flex;padding:3px;border-radius:12px;background:rgba(255,255,255,.05);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
 .va-lang button{width:44px;height:44px;border-radius:9px;font-size:13px;font-weight:600;letter-spacing:.04em;color:#8d8d8d}
 .va-lang button.on{color:#101010;background:#e9e9e9}
-.va-mic{width:66px;height:66px;border-radius:50%;color:#101010!important;background:linear-gradient(200deg,#fff 15%,#8a8a8a 100%);box-shadow:inset -4px 4px 10px rgba(255,255,255,.55),0 10px 30px rgba(0,0,0,.45)}
+.va-mic{width:88px;height:88px;border-radius:50%;color:#101010!important;background:linear-gradient(200deg,#fff 15%,#8a8a8a 100%);box-shadow:inset -4px 4px 10px rgba(255,255,255,.55),0 10px 30px rgba(0,0,0,.45)}
 .va-mic.rec{background:linear-gradient(200deg,#ffd0da 10%,#ff6f91 100%);box-shadow:0 0 0 6px rgba(255,111,145,.15),0 10px 30px rgba(255,111,145,.25);animation:va-ring 1.6s ease-out infinite}
 .va[data-phase="await"] .va-mic{animation:va-wait 1.8s ease-out infinite}
 @keyframes va-wait{0%{box-shadow:0 0 0 0 rgba(169,220,255,.45),0 10px 30px rgba(0,0,0,.45)}100%{box-shadow:0 0 0 16px rgba(169,220,255,0),0 10px 30px rgba(0,0,0,.45)}}
@@ -1053,7 +1099,7 @@ const CSS = `
 .va-voice{width:48px;height:48px;border-radius:50%;background:rgba(255,255,255,.06);box-shadow:inset 0 0 0 1px rgba(255,255,255,.1)}
 .va-voice.on{color:#a9dcff}
 .va-voice:hover,.va-lang button:not(.on):hover{background:rgba(255,255,255,.1)}
-.va-status{min-height:20px;margin:10px 0 0;font-size:13px;line-height:1.45;color:#8d8d8d;text-align:center}
+.va-status{min-height:22px;margin:12px 0 0;font-size:15px;font-weight:500;line-height:1.45;color:#cfcfcf;text-align:center}
 .va-status.err{color:#ffc463}
 .va-form{display:flex;gap:8px;margin-top:10px}
 .va-form input{flex:1;min-width:0;height:44px;padding:0 14px;border-radius:12px;font-size:15px;color:#f2f2f2;background:rgba(255,255,255,.05);box-shadow:inset 0 0 0 1px rgba(255,255,255,.1);border:0;outline:none}

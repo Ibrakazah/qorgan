@@ -635,7 +635,7 @@ const CSS = `
 .tr-round:active:not(:disabled){transform:scale(.92)}
 .tr-voice{background:rgba(255,255,255,.06);box-shadow:inset 0 0 0 1px rgba(255,255,255,.1)}
 .tr-voice.on{color:#a9dcff}
-.tr-mic{width:66px;height:66px;color:#101010;background:linear-gradient(200deg,#fff 15%,#8a8a8a 100%)}
+.tr-mic{width:88px;height:88px;color:#101010;background:linear-gradient(200deg,#fff 15%,#8a8a8a 100%)}
 .tr-mic.rec{background:linear-gradient(200deg,#e6f5ff 10%,#a9dcff 100%);box-shadow:0 0 0 7px rgba(169,220,255,.18)}
 .tr-hang{color:#fff;background:#e0445f}
 .tr-status{min-height:19px;margin:10px 0 0;font-size:12.5px;text-align:center;color:#8d8d8d}
