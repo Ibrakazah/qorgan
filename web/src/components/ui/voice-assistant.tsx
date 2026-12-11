@@ -880,9 +880,9 @@ export default function VoiceAssistant({ onTurn, loadOpening, amount, recipient 
         <GlyphMoundVoiceInput
           className="va-glyph"
           height="auto"
-          cardHeight={156}
+          cardHeight={240}
           maxWidth={9999}
-          buttonSize={72}
+          buttonSize={84}
           live={{
             phase: phase === "listening" && !run ? "listening" : phase === "await" ? "idle" : phase === "listening" ? "speaking" : phase,
             text: draft,
@@ -1047,7 +1047,7 @@ export default function VoiceAssistant({ onTurn, loadOpening, amount, recipient 
 }
 
 const CSS = `
-.va{display:grid;grid-template-columns:minmax(0,360px) minmax(0,1fr);gap:20px;margin-top:38px;text-align:left}
+.va{display:grid;grid-template-columns:minmax(0,440px) minmax(0,1fr);gap:20px;margin-top:38px;text-align:left}
 .va-phone{display:flex;flex-direction:column;padding:20px 20px 18px;border-radius:30px;background:linear-gradient(180deg,#161616,#0c0c0c);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08),inset 0 1px 0 rgba(255,255,255,.06),0 30px 80px rgba(0,0,0,.45)}
 .va-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .va-pill{display:inline-flex;align-items:center;gap:8px;height:28px;padding:0 12px;border-radius:999px;font-size:12.5px;color:#d6d6d6;background:rgba(255,255,255,.05);box-shadow:inset 0 0 0 1px rgba(255,255,255,.07)}
@@ -1058,7 +1058,7 @@ const CSS = `
 .va-sum{margin-top:18px;font-size:34px;font-weight:600;letter-spacing:-.03em;color:#f2f2f2;font-variant-numeric:tabular-nums}
 .va-to{margin-top:2px;font-size:13px;color:#8d8d8d}
 
-.va-log{display:flex;flex-direction:column;gap:8px;height:280px;margin:16px 0 0;padding:2px 2px 6px;list-style:none;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.15) transparent}
+.va-log{display:flex;flex-direction:column;gap:8px;height:190px;margin:16px 0 0;padding:2px 2px 6px;list-style:none;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.15) transparent}
 .va-empty{margin:auto 8px;font-size:14px;line-height:1.5;color:#8d8d8d;text-align:center}
 .va-b{max-width:88%;padding:9px 12px;border-radius:14px;font-size:14.5px;line-height:1.45;color:#e2e2e2;animation:va-in .35s cubic-bezier(.22,1,.36,1)}
 .va-b b{display:block;margin-bottom:2px;font-size:11.5px;font-weight:600;letter-spacing:.04em;color:#8d8d8d}
@@ -1157,7 +1157,7 @@ const CSS = `
 .va{grid-template-columns:minmax(0,1fr)}
 .va-phone{padding:18px 16px 16px;border-radius:26px}
 .va-sum{font-size:28px}
-.va-log{height:250px}
+.va-log{height:170px}
 .va-panel{padding:18px 16px}
 .va-risk-n b{font-size:46px}
 .va-runs{flex-direction:column;align-items:stretch}

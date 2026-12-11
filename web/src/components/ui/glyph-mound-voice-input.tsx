@@ -623,7 +623,7 @@ export default function GlyphMoundVoiceInput({
       >
         <div
           className="absolute flex select-none flex-col justify-end"
-          style={{ left: 18, top: 15, right: textRight, fontSize: 15, lineHeight: "20px", maxHeight: cardHeight * 0.55, overflow: "hidden" }}
+          style={{ left: 18, top: 15, right: textRight, fontSize: 15, lineHeight: "20px", minHeight: 40, maxHeight: cardHeight * 0.55, overflow: "hidden" }}
           aria-live="polite"
         >
           <span ref={idlePhRef} aria-hidden={phase !== "idle"} className="pointer-events-none absolute left-0 top-0" style={{ opacity: 1, color: "#9a9a9a" }}>

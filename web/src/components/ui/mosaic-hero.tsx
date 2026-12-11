@@ -4,6 +4,8 @@
  * texts, and the composer sends the story to `onCheck` instead of faking a build.
  */
 import * as React from "react";
+import GlyphMoundVoiceInput from "./glyph-mound-voice-input";
+import { canListen, listen, type Listening } from "../../lib/speech";
 import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 
@@ -21,6 +23,10 @@ export interface MosaicVerdict {
   title: string;
   advice: string;
   ai_mode: "rules" | "llm";
+  /** What in the story gave the scheme away, in plain words. */
+  signals?: string[];
+  /** 0–1: how sure the model is. */
+  confidence?: number;
 }
 
 export interface MosaicHeroProps {
@@ -397,6 +403,16 @@ function PixelIcon({ name, className }: { name: string; className?: string }) {
 
 const BUILD_STEPS = ["Читаю рассказ", "Ищу признаки давления", "Сравниваю с известными схемами", "Готовлю совет"];
 
+/** What to do now, by verdict: the feedback is a plan, not just a label. */
+const NEXT_STEPS = {
+  hold: ["Положите трубку и ничего не переводите.", "Позвоните в банк сами — по номеру на обороте карты.", "Никому не называйте коды из СМС."],
+  attention: ["Не спешите: настоящий банк не торопит.", "Перезвоните человеку или в организацию по известному вам номеру.", "Расскажите близкому, прежде чем переводить."],
+  clear: ["Если вас торопят или просят код — остановитесь.", "Если просят перевести на «безопасный счёт» — это мошенники."],
+} as const;
+
+/** The schemes the model checks a story against, for the «nothing found» answer. */
+const SCHEMES = ["служба безопасности", "полиция / КНБ", "родственник в беде", "«инвестиции»", "предоплата продавцу", "выигрыш или работа", "чужие инструкции"];
+
 const LABELS = {
   hold: { kicker: "Похоже на мошенничество", device: "Перевод задержан" },
   attention: { kicker: "Есть признаки давления", device: "Нужна проверка" },
@@ -428,14 +444,20 @@ export default function MosaicHero({ headline, prompts, channels, onCheck, demoH
   const [typed, setTyped] = React.useState("");
   const [focused, setFocused] = React.useState(false);
   const [nudge, setNudge] = React.useState(false);
+  // speaking the story instead of typing it
+  const [voice, setVoice] = React.useState("idle" as "idle" | "listening");
+  const [heard, setHeard] = React.useState("");
+  const [voiceErr, setVoiceErr] = React.useState("");
+  const mic = React.useRef(null as Listening | null);
+  React.useEffect(() => () => mic.current?.abort(), []);
 
   const headWidth = React.useMemo(() => Math.max(...headline.map((l) => layoutPixels(l).width + 1)), [headline]);
 
   /* ---------- composer ---------- */
 
-  const submit = (e?: { preventDefault: () => void }) => {
+  const submit = (e?: { preventDefault: () => void }, said?: string) => {
     if (e) e.preventDefault();
-    const text = prompt.trim();
+    const text = (said ?? prompt).trim();
     if ((text.match(/\p{L}/gu) ?? []).length < 2) {
       setNudge(true);
       window.setTimeout(() => setNudge(false), 500);
@@ -447,6 +469,45 @@ export default function MosaicHero({ headline, prompts, channels, onCheck, demoH
     if (cardRef.current) prevHeight.current = cardRef.current.offsetHeight;
     setStep(0);
     setPhase("building");
+  };
+
+  // The microphone: words land in the glyph card and in the field; a pause sends the story for a check.
+  const onMic = () => {
+    setVoiceErr("");
+    if (voice === "listening") {
+      mic.current?.stop();
+      return;
+    }
+    if (!canListen()) {
+      setVoiceErr("Этот браузер не распознаёт речь. Напишите своими словами ниже или откройте сайт в Chrome.");
+      inputRef.current?.focus();
+      return;
+    }
+    if (phase !== "idle") reset(false);
+    setHeard("");
+    setPrompt("");
+    let finished = false; // a recogniser may report its end twice: check the story once
+    const run = listen(
+      "ru",
+      (t) => {
+        setHeard(t);
+        setPrompt(t);
+      },
+      (t, err) => {
+        if (finished) return;
+        finished = true;
+        mic.current = null;
+        setVoice("idle");
+        if (t) submit(undefined, t);
+        else if (err) setVoiceErr(err);
+      },
+    );
+    if (!run) {
+      setVoiceErr("Не удалось включить микрофон. Разрешите его в адресной строке браузера.");
+      return;
+    }
+    mic.current = run;
+    setVoice("listening");
   };
 
   const reset = (keep: boolean) => {
@@ -834,6 +895,28 @@ export default function MosaicHero({ headline, prompts, channels, onCheck, demoH
         </h1>
 
         <div className="mpt-composer-wrap">
+          <GlyphMoundVoiceInput
+            className="mpt-voice"
+            height="auto"
+            cardHeight={150}
+            maxWidth={9999}
+            buttonSize={72}
+            live={{
+              phase: voice === "listening" ? "listening" : phase === "building" ? "thinking" : phase === "done" && heard ? "done" : "idle",
+              text: voice === "listening" || phase !== "idle" ? heard : "",
+            }}
+            onPress={onMic}
+            disabled={phase === "building"}
+            placeholder="Нажмите на микрофон и расскажите, что вам говорят"
+            listeningLabel="Слушаю. Сделайте паузу — и я проверю"
+            thinkingLabel="Проверяю"
+            labels={{ start: "Рассказать голосом", stop: "Закончить и проверить", busy: "Проверяю" }}
+          />
+          {voiceErr && (
+            <p className="mpt-voice-err" role="alert">
+              {voiceErr}
+            </p>
+          )}
           <form
             ref={cardRef}
             className="mpt-composer"
@@ -924,9 +1007,33 @@ export default function MosaicHero({ headline, prompts, channels, onCheck, demoH
                   </span>
                   <p className="mpt-done-title mpt-enter">{result ? (result.verdict === "clear" ? "Обычный перевод" : result.title) : "Сервер не отвечает"}</p>
                   <p className="mpt-done-prompt mpt-enter">{result ? result.advice : "Попробуйте ещё раз через минуту."}</p>
+                  {result && result.signals && result.signals.length > 0 && (
+                    <div className="mpt-why mpt-enter">
+                      <span className="mpt-why-h">Что насторожило</span>
+                      <ul>
+                        {result.signals.map((s) => (
+                          <li key={s}>{s}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {result && result.verdict === "clear" && (
+                    <p className="mpt-why-none mpt-enter">Проверил 7 схем мошенников: {SCHEMES.join(", ")}. Совпадений нет.</p>
+                  )}
+                  {result && (
+                    <div className="mpt-next mpt-enter">
+                      <span className="mpt-why-h">{result.verdict === "clear" ? "На всякий случай" : "Что делать сейчас"}</span>
+                      <ol>
+                        {NEXT_STEPS[result.verdict].map((s) => (
+                          <li key={s}>{s}</li>
+                        ))}
+                      </ol>
+                    </div>
+                  )}
                   {result && (
                     <p className="mpt-done-mode mpt-enter">
-                      {result.ai_mode === "llm" ? "Разбор: ИИ-модель" : "Разбор: офлайн-классификатор, без внешней ИИ-модели"}
+                      {result.ai_mode === "llm" ? "Разбор: ИИ-модель" : "Разбор: офлайн-модель Qorgan"}
+                      {typeof result.confidence === "number" ? ` · уверенность ${Math.round(result.confidence * 100)}%` : ""}
                     </p>
                   )}
                   <div className="mpt-done-actions mpt-enter">
@@ -938,26 +1045,6 @@ export default function MosaicHero({ headline, prompts, channels, onCheck, demoH
                     </a>
                   </div>
                 </div>
-                {verdict && (
-                  <div className="mpt-device mpt-enter" data-kind="phone" aria-hidden="true">
-                    <div className="mpt-device-top">
-                      <i />
-                      <span>{verdict.device}</span>
-                    </div>
-                    <div className="mpt-device-hero" />
-                    {[0, 1, 2].map((i) => (
-                      <div key={i} className="mpt-device-row">
-                        <i />
-                        <span />
-                      </div>
-                    ))}
-                    <div className="mpt-device-tabs">
-                      <i />
-                      <i />
-                      <i />
-                    </div>
-                  </div>
-                )}
               </div>
             )}
           </form>
@@ -1053,12 +1140,21 @@ const MPT_CSS = `
 .mpt-solid:hover{filter:brightness(1.06)}
 .mpt-ghost:active,.mpt-solid:active{transform:translateY(1px)}
 
-.mpt-done{display:grid;grid-template-columns:1fr auto;gap:22px;align-items:center}
+.mpt-done{display:grid;grid-template-columns:1fr;gap:22px;align-items:center;text-align:left}
+.mpt-voice{width:100%}
+.mpt-voice-err{margin:0;font-size:14px;line-height:1.45;color:#ffd37a;text-align:center}
+.mpt-why,.mpt-next{display:flex;flex-direction:column;gap:8px;margin-top:6px}
+.mpt-why-h{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--mpt-dim)}
+.mpt-why ul{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0;list-style:none}
+.mpt-why li{padding:7px 12px;border-radius:999px;font-size:14px;background:rgba(255,154,168,.12);color:#ffc7cf;box-shadow:inset 0 0 0 1px rgba(255,154,168,.28)}
+.mpt-done[data-verdict="attention"] .mpt-why li{background:rgba(255,211,122,.1);color:#ffe2a6;box-shadow:inset 0 0 0 1px rgba(255,211,122,.28)}
+.mpt-why-none{margin:4px 0 0;font-size:14.5px;line-height:1.5;color:var(--mpt-mute)}
+.mpt-next ol{display:flex;flex-direction:column;gap:6px;margin:0;padding-left:20px;font-size:15.5px;line-height:1.45;color:#ececec}
 .mpt-done-copy{display:flex;flex-direction:column;gap:8px;min-width:0}
 .mpt-done-kicker{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--mpt-a2)}
 .mpt-done-kicker .mpt-picon{width:12px;height:12px;fill:currentColor}
 .mpt-done-title{font-size:26px;font-weight:650;letter-spacing:-.025em;line-height:1.1}
-.mpt-done-prompt{font-size:13.5px;color:var(--mpt-mute);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.mpt-done-prompt{font-size:16px;line-height:1.5;color:#e2e2e2}
 .mpt-done-actions{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
 .mpt-device{width:150px;padding:10px;border-radius:20px;background:linear-gradient(180deg,#17171b,#0f0f12);box-shadow:inset 0 0 0 1px rgba(255,255,255,.1),0 16px 40px rgba(0,0,0,.5);display:flex;flex-direction:column;gap:7px;transform:rotate(3deg)}
 .mpt-device[data-kind="screen"]{width:210px;border-radius:14px;transform:rotate(-2deg)}
