@@ -15,10 +15,11 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Body, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.config import get_settings
 from app.llm import LLMError, UsageTotals, get_llm
-from app.qorgan import service, store
+from app.qorgan import service, store, voice
 from app.qorgan.api import router as qorgan_router
 from app.schemas import (
     MAX_BATCH_ITEMS,
@@ -42,9 +43,12 @@ for _noisy in ("httpx", "httpx2"):  # one INFO line per HTTP request is too chat
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    if not store.all_docs("transfers"):  # first start: seed the synthetic demo history
-        service.reset_demo()
+    with store.tx():  # first start: seed the synthetic demo history (once, even with several workers)
+        if not store.find("transfers", limit=1):
+            service.reset_demo()
+    warm = asyncio.create_task(voice.warm_up())  # fixed lines of the spoken check, in the background
     yield
+    warm.cancel()
     await get_llm().aclose()
 
 
@@ -97,8 +101,20 @@ async def usage() -> UsageTotals:
     return get_llm().usage
 
 
+SITE_DIR = STATIC_DIR / "site"  # built from web/ (`make web`): landing + live demo, works offline
+
+
 @app.get("/", include_in_schema=False)
 async def qorgan_app() -> FileResponse:
+    """The new site when it is built, else the single-file classic demo."""
+    site = SITE_DIR / "index.html"
+    # no-cache: after a rebuild the browser must pick up the new hashed bundle names
+    return FileResponse(site if site.exists() else STATIC_DIR / "app.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/classic", include_in_schema=False)
+async def classic_app() -> FileResponse:
+    """The original three-pane demo (one HTML file, no build step): the fallback for the live pitch."""
     return FileResponse(STATIC_DIR / "app.html")
 
 
@@ -108,6 +124,8 @@ async def playground() -> FileResponse:
 
 
 app.include_router(qorgan_router)
+if (SITE_DIR / "assets").is_dir():
+    app.mount("/assets", StaticFiles(directory=SITE_DIR / "assets"), name="site-assets")
 
 
 def task_router(task: AnyTask) -> APIRouter:

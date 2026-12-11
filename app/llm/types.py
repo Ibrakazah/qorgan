@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.config import Effort
+from app.config import Effort, Speed
 
 Source = Literal["llm", "cache", "mock", "fallback"]
 """Where an answer came from: a live call, the disk cache, mock mode, or the heuristic after an error."""
@@ -23,6 +23,7 @@ class CompletionRequest:
     model: str
     max_tokens: int
     effort: Effort | None = None
+    speed: Speed = "standard"
 
 
 @dataclass(frozen=True, slots=True)

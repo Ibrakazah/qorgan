@@ -226,6 +226,25 @@ def _send(c: TestClient, scenario: str) -> dict[str, Any]:
     return r.json()  # type: ignore[no-any-return]
 
 
+def test_cancel_while_ai_thinks_is_not_overwritten(api: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.qorgan import service
+    from app.tasks import get_task
+
+    t = _send(api, "fake_security")
+    real = get_task("scam_script")
+
+    class Racing:
+        async def run(self, payload: Any) -> Any:
+            service.cancel(t["id"])  # the client presses «Отменить» while the model is answering
+            return await real.run(payload)
+
+    monkeypatch.setattr(service, "get_task", lambda _name: Racing())
+    r = api.post(f"/api/transfers/{t['id']}/answer", json={"answer": SC["fake_security"].suggested_answer})
+    assert r.status_code == 409
+    assert api.get(f"/api/transfers/{t['id']}").json()["status"] == "cancelled_by_client"
+    assert api.get("/api/alerts").json() == []  # no alert for a transfer that is already cancelled
+
+
 def test_normal_transfer_executes_without_friction(api: TestClient) -> None:
     t = _send(api, "normal")
     assert t["status"] == "executed"

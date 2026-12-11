@@ -11,6 +11,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 Provider = Literal["anthropic", "openai_compat"]
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
+Speed = Literal["standard", "fast"]
 
 
 class Settings(BaseSettings):
@@ -28,6 +29,25 @@ class Settings(BaseSettings):
     llm_model: str = "claude-sonnet-5-5"
     llm_fast_model: str = "claude-haiku-5-5"
     llm_effort: Effort | None = Field(default=None, description="Global effort override; empty = per-task default.")
+    assistant_model: str = Field(
+        default="claude-opus-5-5", description="Model of the spoken safety check (/api/assistant/turn)."
+    )
+    assistant_speed: Speed = Field(
+        default="fast", description="Anthropic fast mode for the spoken check: ~2x faster output, 2x price."
+    )
+    tts_engine: Literal["edge", "off"] = Field(
+        default="edge", description='Voice of the spoken check: Microsoft neural voices via edge-tts, or "off".'
+    )
+    tts_voice_ru: str = "ru-RU-SvetlanaNeural"
+    tts_voice_kk: str = "kk-KZ-AigulNeural"
+    tts_caller_ru: str = Field(default="ru-RU-DmitryNeural", description="Voice of the «scammer» in the trainer.")
+    tts_caller_kk: str = "kk-KZ-DauletNeural"
+    tts_rate: str = Field(default="+0%", description='Speaking rate for edge-tts, e.g. "+5%".')
+    tts_timeout_s: float = Field(default=8.0, gt=0, description="After this the browser's own voice speaks.")
+    tts_cache_dir: Path = Path(".cache/tts")
+    assistant_rate_per_min: int = Field(
+        default=30, ge=1, description="Spoken-check requests per minute from one address (the key costs money)."
+    )
 
     # --- Credentials ----------------------------------------------------------
     anthropic_api_key: SecretStr | None = None

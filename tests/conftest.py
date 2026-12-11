@@ -15,6 +15,8 @@ from app.llm import reset_llm
 def offline_settings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
     monkeypatch.setenv("LLM_MOCK", "true")
     monkeypatch.setenv("CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setenv("TTS_ENGINE", "off")  # no network voice in tests
+    monkeypatch.setenv("TTS_CACHE_DIR", str(tmp_path / "tts"))
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("LLM_EFFORT", raising=False)
     get_settings.cache_clear()

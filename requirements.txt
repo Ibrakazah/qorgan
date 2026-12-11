@@ -6,3 +6,4 @@ pydantic==2.14.1
 pydantic-settings==2.16.2
 uvicorn==0.54.0
 scikit-learn==1.9.1  # offline scam-script classifier (app/tasks/scam_script.py)
+edge-tts==7.4.2  # neural voice of the spoken check (unofficial Edge read-aloud service)
