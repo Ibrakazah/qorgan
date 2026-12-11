@@ -969,7 +969,7 @@ export default function MosaicHero({ headline, prompts, channels, onCheck, demoH
           </p>
         </div>
 
-        <button type="button" className="mpt-cue" onClick={onMore} aria-label="Дальше: возможности">
+        <button type="button" className="mpt-cue" onClick={onMore} aria-label="Дальше: звонок">
           <PixelIcon name="down" />
         </button>
       </section>

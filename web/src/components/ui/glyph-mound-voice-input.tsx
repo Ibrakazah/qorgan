@@ -304,8 +304,10 @@ export default function GlyphMoundVoiceInput({
         // ---- live: driven by real recognition ----
         t = e.clock;
         ph = lv.phase;
-        const level = clamp01(lv.levelRef?.current ?? 0.5);
-        const target = ph === "listening" || ph === "speaking" ? 0.28 + 0.72 * level : ph === "thinking" ? 0.24 : 0;
+        // Safari gives no microphone meter: a speech-like pulse stands in so the mound still breathes.
+        const level = Math.max(clamp01(lv.levelRef?.current ?? 0), 0.45 + 0.25 * Math.sin(t * 6.1) * Math.sin(t * 2.3 + 1));
+        // At rest a low shimmer stays on, so the effect is visible before the first tap.
+        const target = ph === "listening" || ph === "speaking" ? 0.35 + 0.65 * level : ph === "thinking" ? 0.4 : 0.5;
         e.env += (target - e.env) * (target > e.env ? 0.2 : 0.07);
         env = e.env;
         if (ws.length < e.born.length) {

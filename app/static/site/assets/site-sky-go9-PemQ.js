@@ -1,4 +1,4 @@
-import{a as e,i as t,o as n}from"./index-wlr2iqFy.js";var r=n(e(),1),i=t(),a=`attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}`,o=`precision mediump float;
+import{a as e,i as t,o as n}from"./index-ESRh1mLG.js";var r=n(e(),1),i=t(),a=`attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}`,o=`precision mediump float;
 uniform vec2 uRes;
 uniform float uTime;
 uniform float uScroll;
@@ -33,8 +33,8 @@ void main(){
   float tile = smoothstep(0.47, 0.41, max(q.x, q.y));
   vec3 cool = vec3(0.60, 0.70, 0.86);
   vec3 warm = vec3(0.96, 0.88, 0.78);
-  vec3 col = mix(cool, warm, smoothstep(0.25, 0.75, n)) * L * 0.36;
-  col = mix(col, vec3(0.55, 0.78, 1.0) * L * 0.5, 0.25 * L);
+  vec3 col = mix(cool, warm, smoothstep(0.25, 0.75, n)) * L * 0.2;
+  col = mix(col, vec3(0.55, 0.78, 1.0) * L * 0.28, 0.25 * L);
   col *= tile * (0.82 + 0.36 * f.y);
   col += vec3(0.016, 0.016, 0.02);
   vec2 uv = frag / uRes;

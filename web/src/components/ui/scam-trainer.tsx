@@ -363,7 +363,7 @@ export default function ScamTrainer({ loadOpening, onTurn }: ScamTrainerProps) {
                     </button>
                   ))}
                 </div>
-                <p className="tr-note">Учебный звонок. Не называйте настоящие коды и номера карт: цифры всё равно скрываются.</p>
+                <p className="tr-note">Учебный звонок. Настоящие коды не называйте.</p>
               </>
             )}
             {error ? (
@@ -556,13 +556,10 @@ export default function ScamTrainer({ loadOpening, onTurn }: ScamTrainerProps) {
           ) : (
             <p className="tr-hint">
               {hints
-                ? "Каждый приём подсветится в тот момент, когда звонящий его применит."
+                ? "Приём подсветится, когда звонящий его применит."
                 : "Подсказки выключены: распознайте приёмы сами. После звонка Qorgan покажет разбор."}
             </p>
           )}
-          <p className="tr-rule">
-            Звонящего играет Claude: он отвечает на ваши слова, а не читает сценарий. Правило простое — банк никогда не просит переводить деньги, называть код и молчать.
-          </p>
         </div>
       </div>
     </div>

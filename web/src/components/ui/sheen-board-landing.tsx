@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { assistantTurn, checkStory, getState, openingSpeech, trainerOpening, trainerTurn } from "../../lib/api"
-import MosaicHero, { layoutPixels, type MosaicChannel } from "./mosaic-hero"
+import MosaicHero, { type MosaicChannel } from "./mosaic-hero"
 import SiteSky from "./site-sky"
 import CallDemo from "./call-demo"
 import VoiceAssistant from "./voice-assistant"
@@ -103,13 +103,6 @@ const COLS: Col[] = [
   },
 ]
 
-const FEATURES = [
-  { k: "invite", t: "Балл риска до списания", d: "Каждый перевод получает балл 0–100 из названных причин." },
-  { k: "safe", t: "Банковская тайна для близких", d: "Доверенное лицо видит факт задержки — без суммы и получателя." },
-  { k: "jump", t: "Очередь по приоритету", d: "Самый опасный кейс — первым, перезвон клиенту за 15 минут." },
-  { k: "kit", t: "Одна карточка на кейс", d: "Причины балла, ответ клиента и решение аналитика вместе." },
-] as const
-
 const FAQ = [
   {
     q: "Блокировка при звонке уже обязательна. Зачем Qorgan?",
@@ -137,61 +130,12 @@ const vars = (o: Record<string, string | number>) => o as unknown as CSSProperti
 /** Inline reveal settings: delay, rise and slide. */
 const rv = (ms: number, y = 30, x = 0) => vars({ "--rd": ms + "ms", "--ry": y + "px", "--rx": x + "px" })
 
-/** Pixel size of section headings: the first screen's lettering, smaller as the screen narrows. */
-const pixelSize = (width: number) => (width >= 1000 ? 6 : width >= 700 ? 4.6 : 3.3)
-
-/**
- * Section heading in the first screen's pixel lettering. Words wrap to the container; the pixels light up
- * left to right when the section comes into view, and ice-blue under the cursor. Screen readers get the text.
- */
+/** Section heading: plain large text that rises in when its section comes into view. */
 function Words({ text, start, as = "h2", className = "" }: { text: string; start: number; as?: "h1" | "h2"; className?: string }) {
   const El = as
-  const box = useRef<HTMLDivElement | null>(null)
-  const [width, setWidth] = useState(0)
-  useEffect(() => {
-    const el = box.current
-    if (!el) return
-    const ro = new ResizeObserver(([e]) => setWidth(Math.round(e.contentRect.width)))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
-  const room = width || 1200
-  const px = pixelSize(room)
-  const lines: string[] = []
-  // the pixel font has "-" but no long dash or guillemets
-  for (const word of text.replace(/[—–]/g, "-").replace(/[«»]/g, "").split(" ")) {
-    const last = lines[lines.length - 1]
-    if (last !== undefined && layoutPixels(last + " " + word).width * px <= room) lines[lines.length - 1] = last + " " + word
-    else lines.push(word)
-  }
-  let pos = 0
   return (
-    <El className={"sh-wd sh-pxh " + className}>
-      <span className="sh-sr">{text}</span>
-      <span ref={box} className="sh-pxlines" aria-hidden="true">
-        {lines.map((line, li) => {
-          const lay = layoutPixels(line)
-          const first = pos
-          pos += lay.width
-          return (
-            <svg key={li} className="sh-pxline" viewBox={"0 0 " + lay.width + " 8"} width={lay.width * px} height={8 * px}>
-              {lay.glyphs.flatMap((g, gi) =>
-                g.cells.map(([x, y], i) => (
-                  <rect
-                    key={gi + "-" + i}
-                    x={x + 0.07}
-                    y={y + 0.07}
-                    width={0.86}
-                    height={0.86}
-                    rx={0.18}
-                    style={vars({ "--rd": wordDelay(0, start) + (first + x) * 9 + "ms" })}
-                  />
-                )),
-              )}
-            </svg>
-          )
-        })}
-      </span>
+    <El className={"sh-rv sh-wd " + className} style={rv(start, 30)}>
+      {text}
     </El>
   )
 }
@@ -348,100 +292,6 @@ function Board({ view = "you", live = true, fit = "", long = false }: { view?: "
   )
 }
 
-/** Skewed glass panels, one composition per feature card. */
-function Art({ k }: { k: string }) {
-  const tone: Record<string, string> = { invite: "#31c653", safe: "#4f7dff", jump: "#31c653", kit: "#e07a3a" }
-  const body: Record<string, ReactNode> = {
-    invite: (
-      <>
-        <div className="sh-g1 sh-ga" />
-        <div className="sh-g1 sh-gb">
-          <div className="sh-pin">
-            <i className="sh-dot" />
-            <b>75</b>
-            <span>из 100</span>
-          </div>
-          <div className="sh-url">сумма ×39 · дроп · новый получатель</div>
-        </div>
-      </>
-    ),
-    safe: (
-      <>
-        <div className="sh-g1 sh-ga" />
-        <div className="sh-g1 sh-gb sh-gcol">
-          <div className="sh-gh">
-            <i /> Уведомления <em>⋮</em>
-          </div>
-          <div className="sh-gcard on">
-            <span>
-              <Clock size={9} /> 14:08 <em>A-12</em>
-            </span>
-            <b>Маме, возможно, звонят мошенники</b>
-            <u>Близкий</u>
-            <span className="sh-avs">
-              <Avatar who="ДО" size={13} />
-              <Avatar who="АС" size={13} />
-            </span>
-          </div>
-          <div className="sh-gcard dim">
-            <span>
-              <Clock size={9} /> 08:00 <em>A-13</em>
-            </span>
-            <b>Тихие часы: утром</b>
-            <u>Близкий</u>
-          </div>
-          <div className="sh-gcard dim" />
-        </div>
-      </>
-    ),
-    jump: (
-      <>
-        <div className="sh-g1 sh-ga" />
-        <div className="sh-g1 sh-gb sh-gcol">
-          <div className="sh-gli">⌕ Найти кейс или клиента…</div>
-          <div className="sh-gli">+ Открыть кейс T-0414</div>
-          <div className="sh-gli">◐ Перезвонить клиенту</div>
-          <div className="sh-gli on">✦ Отклонить и в стоп-лист</div>
-        </div>
-      </>
-    ),
-    kit: (
-      <>
-        <div className="sh-g1 sh-ga sh-gcol">
-          <div className="sh-gh">
-            <i /> Проверка
-          </div>
-          <div className="sh-gcard dim" />
-          <div className="sh-gcard dim" />
-        </div>
-        <div className="sh-g1 sh-gb sh-gcol">
-          <div className="sh-gh">
-            <i /> Задержан <em>⋮</em>
-          </div>
-          <div className="sh-gcard dim" />
-          <div className="sh-gcard on">
-            <span>
-              <Clock size={9} /> 14:06 <em>T-0414</em>
-            </span>
-            <b>Балл 75 · «СБ банка»</b>
-            <u>Звонок</u>
-            <span className="sh-avs">
-              <Avatar who="МА" size={13} />
-              <Avatar who="АС" size={13} />
-            </span>
-          </div>
-          <div className="sh-gcard dim" />
-        </div>
-      </>
-    ),
-  }
-  return (
-    <div className={"sh-art sh-art-" + k} style={vars({ "--c": tone[k] })} aria-hidden="true">
-      <div className="sh-skew">{body[k]}</div>
-    </div>
-  )
-}
-
 function Btn({ children, primary = false, href, onClick, className = "" }: { children: ReactNode; primary?: boolean; href?: string; onClick?: (e: { preventDefault: () => void }) => void; className?: string }) {
   const cls = "sh-btn " + (primary ? "sh-btn-p" : "sh-btn-s") + (className ? " " + className : "")
   return href ? (
@@ -464,13 +314,11 @@ export interface SheenBoardLandingProps {
 }
 
 const NAV = [
-  ["Главная", "sh-top"],
   ["Звонок", "sh-call"],
   ["Голос", "sh-voice"],
   ["Тренажёр", "sh-train"],
-  ["Возможности", "sh-features"],
+  ["Результаты", "sh-progress"],
   ["Вопросы", "sh-faq"],
-  ["Контакты", "sh-contact"],
 ] as const
 
 const HEADLINE = "Перевод под диктовку мошенника — остановлен."
@@ -493,12 +341,8 @@ const REPO = "https://github.com/Ibrakazah/qorgan"
 export default function SheenBoardLanding({ height = "100svh", className = "" }: SheenBoardLandingProps) {
   const rootRef = useRef(null)
   const scrollRef = useRef(null)
-  const [view, setView] = useState("you" as "you" | "client")
   const [open, setOpen] = useState(-1 as number)
   const [menu, setMenu] = useState(false)
-  const n = FEATURES.length
-  const [idx, setIdx] = useState(n as number)
-  const [snap, setSnap] = useState(false)
 
   // reveals: hero on mount, everything else when its group scrolls into view
   useEffect(() => {
@@ -536,33 +380,6 @@ export default function SheenBoardLanding({ height = "100svh", className = "" }:
     }
   }, [])
 
-  // slideshow: one card every 4s; after sliding past either copy, jump back into the middle without animating
-  useEffect(() => {
-    const reduce = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    if (reduce) return
-    const t = window.setInterval(() => {
-      if (!document.hidden) setIdx((i) => Math.min(3 * n - 1, i + 1))
-    }, SLIDE_EVERY)
-    return () => window.clearInterval(t)
-  }, [n, idx])
-  useEffect(() => {
-    if (!snap) return
-    const r = requestAnimationFrame(() => requestAnimationFrame(() => setSnap(false)))
-    return () => cancelAnimationFrame(r)
-  }, [snap])
-  const settle = () => {
-    const w = wrapIndex(idx, n)
-    if (w !== idx) {
-      setSnap(true)
-      setIdx(w)
-    }
-  }
-  const step = (d: number) => {
-    if (snap) return
-    setIdx((i) => Math.max(0, Math.min(3 * n - 1, i + d)))
-  }
-  const swipe = useRef({ x: 0, on: false })
-
   const go = (id: string) => (e: { preventDefault: () => void }) => {
     e.preventDefault()
     setMenu(false)
@@ -573,8 +390,6 @@ export default function SheenBoardLanding({ height = "100svh", className = "" }:
     const top = el ? el.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop : 0
     sc.scrollTo({ top: id === "sh-top" ? 0 : Math.max(0, top), behavior: reduce ? "auto" : "smooth" })
   }
-
-  const cards = [...FEATURES, ...FEATURES, ...FEATURES]
 
   return (
     <div ref={rootRef} className={"sh-root " + className} style={{ height, width: "100%" }}>
@@ -625,7 +440,7 @@ export default function SheenBoardLanding({ height = "100svh", className = "" }:
             channels={CHANNELS}
             onCheck={checkStory}
             demoHref={DEMO}
-            onMore={() => go("sh-features")({ preventDefault: () => undefined })}
+            onMore={() => go("sh-call")({ preventDefault: () => undefined })}
             note="Qorgan задерживает перевод, пока мошенник диктует."
           />
         </div>
@@ -636,7 +451,7 @@ export default function SheenBoardLanding({ height = "100svh", className = "" }:
             <div className="sh-g sh-center">
               <Words text="Звонок можно спрятать. Слова — нет." start={VIEW_DELAY} className="sh-h2" />
               <p className="sh-rv sh-sub sh-sub-c sh-call-sub" style={rv(VIEW_DELAY, 54)}>
-                Мошенник звонит на второй телефон, и банк этого звонка не видит. Но через минуту клиент повторит его слова сам — когда объяснит, зачем переводит деньги.
+                Банк не видит звонок мошенника. Но клиент сам повторит его слова.
               </p>
             </div>
             <div className="sh-g">
@@ -658,9 +473,9 @@ export default function SheenBoardLanding({ height = "100svh", className = "" }:
         <section className="sh-band sh-call sh-voice" id="sh-voice">
           <div className="sh-wi">
             <div className="sh-g sh-center">
-              <Words text="Спросить вслух — быстрее, чем вернуть деньги." start={VIEW_DELAY} className="sh-h2" />
+              <Words text="Qorgan спросит: «Зачем?»" start={VIEW_DELAY} className="sh-h2" />
               <p className="sh-rv sh-sub sh-sub-c sh-call-sub" style={rv(VIEW_DELAY, 54)}>
-                Перевод на паузе. Qorgan спрашивает голосом, зачем клиент переводит деньги, и задаёт один-два уточняющих вопроса. Нажмите на микрофон и ответьте сами — или сыграйте разговор Сауле.
+                Нажмите на микрофон и ответьте, зачем переводите деньги.
               </p>
             </div>
             <div className="sh-g">
@@ -677,7 +492,7 @@ export default function SheenBoardLanding({ height = "100svh", className = "" }:
             <div className="sh-g sh-center">
               <Words text="А теперь позвонят вам." start={VIEW_DELAY} className="sh-h2" />
               <p className="sh-rv sh-sub sh-sub-c sh-call-sub" style={rv(VIEW_DELAY, 54)}>
-                Телефон зазвонит по-настоящему. «Мошенника» играет Claude: отвечает на ваши слова и давит всё сильнее. Продержитесь — или положите трубку.
+                «Мошенника» играет ИИ. Попробуйте не поддаться.
               </p>
             </div>
             <div className="sh-g">
@@ -705,184 +520,13 @@ export default function SheenBoardLanding({ height = "100svh", className = "" }:
             <div className="sh-g sh-center">
               <Words text="Это уже работает." start={VIEW_DELAY} className="sh-h2" />
               <p className="sh-rv sh-sub sh-sub-c sh-call-sub" style={rv(VIEW_DELAY, 54)}>
-                Не макет и не слайды: всё, что выше на этой странице, запускается одной командой и проверяется тестами.
+                Не макет: всё на этой странице работает и проверено тестами.
               </p>
             </div>
             <div className="sh-g">
               <div className="sh-rv" style={rv(VIEW_DELAY + ITEM_STEP, 50)}>
-                <ProgressBoard onGo={(id) => go(id)({ preventDefault: () => undefined })} />
+                <ProgressBoard />
               </div>
-            </div>
-          </div>
-        </section>
-
-        {/* features */}
-        <section className="sh-band" id="sh-features">
-          <div className="sh-wi sh-feat">
-            <div className="sh-g sh-feat-head">
-              <div>
-                <Words text="Всё, чтобы остановить перевод вовремя" start={VIEW_DELAY} className="sh-h2 sh-h2-left" />
-                <p className="sh-rv sh-sub sh-sub-left" style={rv(VIEW_DELAY, 54)}>
-                  Для банков, которые хотят ловить социальную инженерию и не мешать честным клиентам.
-                </p>
-              </div>
-              <div className="sh-rv sh-arrows" style={rv(VIEW_DELAY + ITEM_STEP, 60)}>
-                <button type="button" aria-label="Предыдущая" onClick={() => step(-1)}>
-                  <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">
-                    <path d="M22 14.5L16.5 20l5.500 5.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                </button>
-                <button type="button" aria-label="Следующая" onClick={() => step(1)}>
-                  <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">
-                    <path d="M18 14.5l5.500 5.500-5.500 5.500" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                </button>
-              </div>
-            </div>
-            <div
-              className="sh-g sh-car"
-              onPointerDown={(e) => {
-                swipe.current = { x: e.clientX, on: e.pointerType !== "mouse" }
-              }}
-              onPointerUp={(e) => {
-                if (!swipe.current.on) return
-                const dx = e.clientX - swipe.current.x
-                swipe.current.on = false
-                if (Math.abs(dx) > 40) step(dx < 0 ? 1 : -1)
-              }}
-            >
-              <div className="sh-rv sh-car-rv" style={rv(VIEW_DELAY + ITEM_STEP, 70)}>
-                <div
-                  className={"sh-track" + (snap ? " sh-snap" : "")}
-                  style={vars({ "--i": idx })}
-                  onTransitionEnd={(e) => {
-                    if (e.target === e.currentTarget && e.propertyName === "transform") settle()
-                  }}
-                >
-                  {cards.map((f, i) => (
-                    <article key={i} className="sh-rv sh-fcard" style={rv(itemDelay(i - n, VIEW_DELAY + ITEM_STEP), 70)} aria-hidden={i < idx || i > idx + 3}>
-                      <div className="sh-fimg">
-                        <Art k={f.k} />
-                      </div>
-                      <h3>{f.t}</h3>
-                      <p>{f.d}</p>
-                    </article>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* two views */}
-        <section className="sh-views">
-          <div className="sh-g sh-rv sh-glow" style={vars({ "--rd": VIEW_DELAY + "ms", "--ry": "230px", "--rx": "80px" })} aria-hidden="true" />
-          <div className="sh-g sh-center sh-wi">
-            <Words text="Два вида. Одна очередь." start={VIEW_DELAY} className="sh-h2" />
-            <p className="sh-rv sh-sub" style={rv(VIEW_DELAY, 54)}>
-              Близкий видит только факт задержки — без суммы и получателя.
-            </p>
-          </div>
-          <div className="sh-g sh-views-stage">
-            <div className="sh-tilt sh-device" style={rv(VIEW_DELAY)}>
-              <div className="sh-seg" role="tablist" aria-label="Вид очереди">
-                <button type="button" role="tab" aria-selected={view === "you"} className={view === "you" ? "on" : ""} onClick={() => setView("you")}>
-                  Вид аналитика
-                </button>
-                <button type="button" role="tab" aria-selected={view === "client"} className={view === "client" ? "on" : ""} onClick={() => setView("client")}>
-                  Вид близкого
-                </button>
-              </div>
-              <div className="sh-screens">
-                <div className={"sh-scr" + (view === "you" ? " on" : "")} aria-hidden={view !== "you"}>
-                  <Board live={false} long />
-                </div>
-                <div className={"sh-scr sh-scr-2" + (view === "client" ? " on" : "")} aria-hidden={view !== "client"}>
-                  <Board view="client" live={false} long />
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* trust */}
-        <section className="sh-band sh-band-fade sh-trust">
-          <div className="sh-wi">
-            <div className="sh-g sh-center">
-              <div className="sh-rv" style={rv(VIEW_DELAY, 70)}>
-                <Tile size={90} />
-              </div>
-              <h2 className="sh-rv sh-h2 sh-trust-h" style={rv(VIEW_DELAY + 140, 70)}>
-                Сделано, чтобы банку можно было доверять.
-              </h2>
-              <p className="sh-rv sh-sub sh-sub-c" style={rv(VIEW_DELAY + 235, 70)}>
-                Qorgan собран для FINTECH CASE Банка ЦентрКредит. Каждую часть можно попробовать в живом демо.
-              </p>
-            </div>
-            <div className="sh-g sh-tcards">
-              <article className="sh-tilt sh-tcard" style={vars({ "--rd": VIEW_DELAY + "ms", "--c": "64,119,71", "--e": "74%" })}>
-                <h3>ИИ только ужесточает</h3>
-                <p>модель не выпускает деньги</p>
-                <div className="sh-tvis">
-                  <div className="sh-think">
-                    <svg width="18" height="20" viewBox="0 0 18 20" aria-hidden="true">
-                      <path d="M9 1.5a6 6 0 00-3.6 10.800V14.500h7.200v-2.200A6 6 0 009 1.500zM6.600 17.500h4.800" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-                    </svg>
-                    Разбираю ответ клиента
-                  </div>
-                  <i className="sh-sk" style={{ width: 213 }} />
-                  <i className="sh-sk" style={{ width: 142 }} />
-                  <i className="sh-sk" style={{ width: 178 }} />
-                  <i className="sh-sk" style={{ width: 84 }} />
-                  <i className="sh-sk" style={{ width: 208 }} />
-                  <div className="sh-compose">
-                    <span>
-                      Сказали перевести на безопасный счёт<b className="sh-caret" />
-                    </span>
-                    <span className="sh-send">
-                      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-                        <path d="M6 10V2.500M2.800 5.500L6 2.300l3.200 3.200" fill="none" stroke="currentColor" strokeWidth="1.500" strokeLinecap="round" strokeLinejoin="round" />
-                      </svg>
-                    </span>
-                  </div>
-                  <span className="sh-pt sh-tp1">
-                    <Cursor who="ДО" size={40} at="bl" />
-                  </span>
-                </div>
-              </article>
-              <article className="sh-tilt sh-tcard" style={vars({ "--rd": VIEW_DELAY + 100 + "ms", "--c": "133,81,53", "--e": "80%" })}>
-                <h3>Вход по ролям</h3>
-                <p>каждый видит только своё</p>
-                <div className="sh-tvis sh-tvis-bare">
-                  <div className="sh-signin">
-                    <div className="sh-signin-h">
-                      <Tile size={58} /> Кто вы?
-                    </div>
-                    <div className="sh-opt">Клиент · свои переводы</div>
-                    <div className="sh-opt">Близкий · только уведомления</div>
-                    <div className="sh-opt on">Аналитик · вся очередь</div>
-                  </div>
-                  <span className="sh-pt sh-tp2">
-                    <Cursor who="АС" size={40} at="tr" />
-                  </span>
-                </div>
-              </article>
-              <article className="sh-tilt sh-tcard" style={vars({ "--rd": VIEW_DELAY + 200 + "ms", "--c": "82,132,242", "--e": "88%" })}>
-                <h3>Данные остаются в банке</h3>
-                <p>своя база + работа без интернета</p>
-                <div className="sh-tvis sh-orbit">
-                  <i className="sh-ring sh-ring-1" />
-                  <i className="sh-ring sh-ring-2" />
-                  <span className="sh-db">
-                    <svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true">
-                      <path d="M12 16v30c0 4.400 8 8 18 8 2 0 3.900-.100 5.700-.400L33 44l12-3 3-9V16" fill="#bdbdbd" />
-                      <ellipse cx="30" cy="16" rx="18" ry="8" fill="#e4e4e4" />
-                      <path d="M12 26c0 4.400 8 8 18 8s18-3.600 18-8M12 36c0 4.400 8 8 18 8" fill="none" stroke="#6a6a6a" strokeWidth="2.500" />
-                      <path d="M40 42l14 5-5.500 2.500L52 56l-4 2-3.500-6.500L40 55z" fill="#f2f2f2" stroke="#3a3a3a" strokeWidth="1.500" strokeLinejoin="round" />
-                    </svg>
-                  </span>
-                </div>
-              </article>
             </div>
           </div>
         </section>
@@ -892,9 +536,6 @@ export default function SheenBoardLanding({ height = "100svh", className = "" }:
           <div className="sh-wi">
             <div className="sh-g sh-center">
               <Words text="Вопросы жюри" start={VIEW_DELAY} className="sh-h2" />
-              <p className="sh-rv sh-sub sh-sub-12" style={rv(VIEW_DELAY + ITEM_STEP, 30)}>
-                Что чаще всего спрашивают про Qorgan
-              </p>
             </div>
             <div className="sh-g sh-qs">
               {FAQ.map((f, i) => (
@@ -923,12 +564,6 @@ export default function SheenBoardLanding({ height = "100svh", className = "" }:
         {/* cta */}
         <section className="sh-cta" id="sh-contact">
           <div className="sh-wi">
-            <div className="sh-g sh-center">
-              <span className="sh-rv sh-eyebrow" style={rv(VIEW_DELAY + ITEM_STEP, 50)}>
-                Готовы к пилоту?
-              </span>
-              <Words text="Остановим перевод, пока деньги на счёте." start={VIEW_DELAY} className="sh-h2 sh-h2-narrow" />
-            </div>
             <div className="sh-g">
               <div className="sh-rv sh-ctacard" style={rv(VIEW_DELAY + 330, 80)}>
                 <i className="sh-cta-light" aria-hidden="true" />
@@ -940,7 +575,7 @@ export default function SheenBoardLanding({ height = "100svh", className = "" }:
                     {HEADLINE}
                   </h2>
                   <p className="sh-rv sh-sub" style={rv(VIEW_DELAY + 520, 30)}>
-                    Встраивается через REST API. Начинаем с теневого режима на ваших данных.
+                    Пилот в теневом режиме на ваших данных.
                   </p>
                   <span className="sh-rv" style={rv(VIEW_DELAY + 615, 30)}>
                     <Btn primary href={DEMO}>
@@ -1028,7 +663,7 @@ const CSS =
   ".sh-wo{width:min(1260px,100% - 40px);margin-left:auto;margin-right:auto}" +
   ".sh-wi{width:min(1220px,100% - 40px);margin-left:auto;margin-right:auto}" +
   // nav: 74px tall, floats over the page
-  ".sh-nav{position:sticky;top:0;z-index:20;height:74px;margin-bottom:-74px;pointer-events:none}" +
+  ".sh-nav{position:sticky;top:0;z-index:20;height:74px;margin-bottom:-74px;pointer-events:none;background:rgba(10,10,10,.86);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-bottom:1px solid rgba(255,255,255,.06)}" +
   ".sh-nav-in{width:min(1250px,100% - 30px);margin:0 auto;height:100%;display:flex;align-items:center;pointer-events:auto}" +
   ".sh-go .sh-nav-in{animation:sh-navin " + DUR_FAST + "ms var(--sh-ef) " + HERO.nav + "ms both}" +
   "@keyframes sh-navin{from{opacity:0;transform:translateY(-90px)}to{opacity:1;transform:none}}" +
@@ -1036,7 +671,7 @@ const CSS =
   ".sh-tile{width:var(--s);height:var(--s);border-radius:calc(var(--s) * .2);display:inline-grid;place-items:center;flex:none;background:linear-gradient(180deg,rgba(74,74,74,.86),rgba(42,42,42,.86));" +
   "box-shadow:inset 0 1px 0 rgba(255,255,255,.22),inset 0 0 0 1px rgba(255,255,255,.07),0 6px 16px rgba(0,0,0,.45);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}" +
   ".sh-links{margin-left:auto;display:flex;gap:20px;font-size:16px}" +
-  ".sh-links a{color:#b6b6b6;transition:color .25s ease}" +
+  ".sh-links a{color:#d4d4d4;transition:color .25s ease}" +
   ".sh-links a.on{color:#cfcfcf}" +
   ".sh-links-cta{display:none}" +
   ".sh-nav-cta{margin-left:30px}" +
@@ -1142,8 +777,8 @@ const CSS =
   "@media (max-width:767px){.sh-call{padding:56px 0 40px}}" +
   ".sh-call-sub{max-width:620px}" +
   ".sh-band-fade{background:linear-gradient(#0d0d0d 0%,#101010 50%)}" +
-  ".sh-h2{" + DISPLAY + "font-weight:700;font-size:42px;line-height:46.2px;letter-spacing:-.04em;color:#cfcfcf}" +
-  ".sh-sub{line-height:22.4px}" +
+  ".sh-h2{" + DISPLAY + "font-weight:700;font-size:52px;line-height:1.08;letter-spacing:-.035em;color:#f5f5f5;text-wrap:balance}" +
+  ".sh-sub{line-height:1.45}" +
   ".sh-center{text-align:center;display:flex;flex-direction:column;align-items:center}" +
   // features: band 676px tall
   ".sh-feat{padding:50px 0 47px}" +
@@ -1211,7 +846,7 @@ const CSS =
   // trust: band 855px tall
   ".sh-trust{padding:80px 0}" +
   ".sh-trust-h{margin-top:24px}" +
-  ".sh-sub-c{margin-top:13px;max-width:430px}" +
+  ".sh-sub-c{margin-top:16px;max-width:560px;font-size:20px;color:#c4c4c4}" +
   ".sh-tcards{display:grid;grid-template-columns:repeat(3,1fr);gap:25px;margin-top:29px}" +
   ".sh-tcard{--c:64,119,71;--e:74%;height:448px;border-radius:12px;padding:15px;display:flex;flex-direction:column;background:linear-gradient(219deg,rgba(var(--c),0) 46%,rgb(var(--c)) var(--e),#ababab 100%),#141414;box-shadow:inset 0 0 0 1px rgba(255,255,255,.035)}" +
   ".sh-tcard h3{" + DISPLAY + "font-weight:600;font-size:18px;line-height:25.2px;letter-spacing:-.04em;color:#cfcfcf}" +
@@ -1332,8 +967,8 @@ const CSS =
   ".sh-hero-btns .sh-btn{width:100%;font-size:15px}" +
   ".sh-hero-board{margin-top:24px}" +
   ".sh-bfix{width:805px}" +
-  ".sh-h2{font-size:24px;line-height:26.4px}" +
-  ".sh-sub,.sh-fcard p,.sh-tcard>p,.sh-eyebrow{line-height:21px}" +
+  ".sh-h2{font-size:32px;line-height:1.1}" +
+  ".sh-sub,.sh-eyebrow{line-height:1.45}" +".sh-sub-c{font-size:17px}" +
   ".sh-feat{padding:30px 0 40px}" +
   ".sh-feat-head{flex-direction:column;align-items:stretch;gap:10px}" +
   ".sh-arrows{justify-content:space-between;margin:0 -4px}" +
